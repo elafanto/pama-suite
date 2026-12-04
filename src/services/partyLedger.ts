@@ -1,1 +1,1 @@
-$(cat /tmp/partyLedger.ts)
+PLACEHOLDER_FOR_FULL_CONTENT
