@@ -15,7 +15,7 @@ import {
   round2,
   totalOpenAdvance,
 } from '@/services/partyAdvance'
-import { payStatusFromPaid, payStatusFromPaidPurchase } from '@/services/partyPaymentAllocation'
+import { payStatusFromPaid, payStatusFromPaidPurchase, withMsPrefix } from '@/services/partyPaymentAllocation'
 import type { PartyAdvance, PartyAdvanceDirection, PartyAdvanceMode } from '@/types/models'
 
 const repo = createRepo<PartyAdvance>(db.party_advances)
@@ -50,7 +50,7 @@ export const usePartyAdvanceStore = defineStore('partyAdvances', () => {
     const rec = await repo.create({
       firm_id: firmId,
       party_id: input.party_id,
-      party_name: input.party_name.trim(),
+      party_name: withMsPrefix(input.party_name),
       direction: input.direction,
       date: input.date,
       amount,

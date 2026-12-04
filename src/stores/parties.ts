@@ -5,10 +5,109 @@ import { createRepo } from '@/data/repo'
 import { useFirmStore } from './firm'
 import { logActivity } from '@/services/activityLog'
 import { formatGstin } from '@/services/gst'
+import { notifyLocalDirty } from '@/services/localDirty'
+import { normalizePartyName, withMsPrefix } from '@/services/partyPaymentAllocation'
 import { mergeParties, previewPartyMerge, type PartyMergeFieldPicks } from '@/services/partyMerge'
+import { nowISO } from '@/data/util'
 import type { Party, PartyRole } from '@/types/models'
 
 const repo = createRepo<Party>(db.parties)
+const migratedFirmIds = new Set<string>()
+
+function nameNeedsMs(name: string | null | undefined) {
+  const current = String(name || '').trim().replace(/\s+/g, ' ')
+  if (!current) return false
+  return withMsPrefix(current) !== current
+}
+
+async function stamp<T extends { updated_at: string; _dirty?: boolean }>(table: { put: (row: T) => Promise<unknown> }, row: T) {
+  await table.put({ ...row, updated_at: nowISO(), _dirty: true })
+}
+
+/** One-time per firm: prefix party master and the name copies stored on bills. */
+async function applyMsPrefix(firmId: string) {
+  let changed = 0
+
+  const parties = await db.parties.where('firm_id').equals(firmId).toArray()
+  for (const party of parties) {
+    if (!nameNeedsMs(party.name)) continue
+    await stamp(db.parties, { ...party, name: withMsPrefix(party.name) })
+    changed += 1
+  }
+
+  const invoices = await db.invoices.where('firm_id').equals(firmId).toArray()
+  for (const inv of invoices) {
+    const partyName = nameNeedsMs(inv.party_name) ? withMsPrefix(inv.party_name) : inv.party_name
+    const snap = inv.party_snapshot
+    const snapName = snap && nameNeedsMs(snap.name) ? withMsPrefix(snap.name) : snap?.name
+    const snapChanged = !!snap && snapName !== snap.name
+    if (partyName === inv.party_name && !snapChanged) continue
+    await stamp(db.invoices, {
+      ...inv,
+      party_name: partyName,
+      party_snapshot: snapChanged && snap ? { ...snap, name: snapName } : snap,
+    })
+    changed += 1
+  }
+
+  const purchases = await db.purchases.where('firm_id').equals(firmId).toArray()
+  for (const pur of purchases) {
+    if (!nameNeedsMs(pur.supplier_name)) continue
+    await stamp(db.purchases, { ...pur, supplier_name: withMsPrefix(pur.supplier_name) })
+    changed += 1
+  }
+
+  const jobs = await db.production_jobs.where('firm_id').equals(firmId).toArray()
+  for (const job of jobs) {
+    if (!nameNeedsMs(job.customer_name)) continue
+    await stamp(db.production_jobs, { ...job, customer_name: withMsPrefix(job.customer_name) })
+    changed += 1
+  }
+
+  const recipes = await db.recipes.where('firm_id').equals(firmId).toArray()
+  for (const recipe of recipes) {
+    if (!nameNeedsMs(recipe.customer_name)) continue
+    await stamp(db.recipes, { ...recipe, customer_name: withMsPrefix(recipe.customer_name) })
+    changed += 1
+  }
+
+  const advances = await db.party_advances.where('firm_id').equals(firmId).toArray()
+  for (const adv of advances) {
+    if (!nameNeedsMs(adv.party_name)) continue
+    await stamp(db.party_advances, { ...adv, party_name: withMsPrefix(adv.party_name) })
+    changed += 1
+  }
+
+  const attachments = await db.document_attachments.where('firm_id').equals(firmId).toArray()
+  for (const att of attachments) {
+    if (!nameNeedsMs(att.party_name)) continue
+    await stamp(db.document_attachments, { ...att, party_name: withMsPrefix(att.party_name || '') })
+    changed += 1
+  }
+
+  const reels = await db.reel_stocks.where('firm_id').equals(firmId).toArray()
+  for (const reel of reels) {
+    if (!nameNeedsMs(reel.supplier_name)) continue
+    await stamp(db.reel_stocks, { ...reel, supplier_name: withMsPrefix(reel.supplier_name) })
+    changed += 1
+  }
+
+  const lots = await db.consumable_lots.where('firm_id').equals(firmId).toArray()
+  for (const lot of lots) {
+    if (!nameNeedsMs(lot.supplier_name)) continue
+    await stamp(db.consumable_lots, { ...lot, supplier_name: withMsPrefix(lot.supplier_name || '') })
+    changed += 1
+  }
+
+  const assets = await db.capital_assets.where('firm_id').equals(firmId).toArray()
+  for (const asset of assets) {
+    if (!nameNeedsMs(asset.supplier_name)) continue
+    await stamp(db.capital_assets, { ...asset, supplier_name: withMsPrefix(asset.supplier_name) })
+    changed += 1
+  }
+
+  if (changed) notifyLocalDirty()
+}
 
 export type NewParty = Omit<Party, 'id' | 'firm_id' | 'created_at' | 'updated_at' | 'is_deleted' | '_dirty'>
 
@@ -21,7 +120,17 @@ export const usePartyStore = defineStore('parties', () => {
 
   async function load() {
     const firm = useFirmStore()
-    list.value = await repo.all(firm.activeFirmId)
+    const firmId = firm.activeFirmId
+    if (firmId && !migratedFirmIds.has(firmId)) {
+      migratedFirmIds.add(firmId)
+      try {
+        await applyMsPrefix(firmId)
+      } catch (err) {
+        migratedFirmIds.delete(firmId)
+        console.warn('M/S party prefix skipped:', err)
+      }
+    }
+    list.value = await repo.all(firmId)
     loaded.value = true
   }
 
@@ -29,6 +138,7 @@ export const usePartyStore = defineStore('parties', () => {
     const firm = useFirmStore()
     const rec = await repo.create({
       ...data,
+      name: withMsPrefix(data.name),
       gst: formatGstin(data.gst),
       firm_id: firm.activeFirmId,
     } as any)
@@ -38,7 +148,9 @@ export const usePartyStore = defineStore('parties', () => {
   }
 
   async function update(id: string, patch: Partial<Party>) {
-    const normalized = patch.gst !== undefined ? { ...patch, gst: formatGstin(patch.gst) } : patch
+    const normalized: Partial<Party> = { ...patch }
+    if (normalized.gst !== undefined) normalized.gst = formatGstin(normalized.gst)
+    if (typeof normalized.name === 'string') normalized.name = withMsPrefix(normalized.name)
     const rec = await repo.update(id, normalized)
     if (rec) await logActivity(rec.firm_id, 'update', 'party', rec.id, `Party ${rec.name} updated`)
     await load()
@@ -68,10 +180,10 @@ export const usePartyStore = defineStore('parties', () => {
   /** Find or create a party by name+gst, optionally ensuring a role. Used by
    *  billing/purchases so a customer or vendor is auto-created once. */
   async function ensure(name: string, role: PartyRole, extra: Partial<Party> = {}): Promise<Party> {
-    const key = name.trim().toLowerCase()
+    const key = normalizePartyName(name)
     const gst = (extra.gst || '').trim().toUpperCase()
     let match = list.value.find(
-      (p) => (gst && p.gst.toUpperCase() === gst) || p.name.trim().toLowerCase() === key,
+      (p) => (gst && p.gst.toUpperCase() === gst) || normalizePartyName(p.name) === key,
     )
     if (match) {
       if (!match.roles.includes(role)) {
@@ -81,7 +193,7 @@ export const usePartyStore = defineStore('parties', () => {
       return match
     }
     return add({
-      name: name.trim(), roles: [role], gst, phone: '', email: '', addr: '',
+      name: withMsPrefix(name), roles: [role], gst, phone: '', email: '', addr: '',
       city: '', pin: '', state: gst.slice(0, 2), is_consumer: false,
       bank: '', acno: '', ifsc: '', acname: '', ...extra,
     })

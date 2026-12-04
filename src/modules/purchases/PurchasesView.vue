@@ -41,6 +41,7 @@ import { useTableSort } from '@/composables/useTableSort'
 import {
   allocateVendorPayment,
   allocationAppliedTotal,
+  normalizePartyName,
   type PaymentAllocMode,
   type PaymentExcessAction,
   type PaymentSettleReason,
@@ -324,8 +325,8 @@ watch(() => firmStore.activeFirmId, () => {
 
 // Autocomplete supplier details
 function handleVendorSelect() {
-  const key = form.supplier_name.trim().toLowerCase()
-  const match = partyStore.list.find(p => !p.is_deleted && p.name.toLowerCase() === key)
+  const key = normalizePartyName(form.supplier_name)
+  const match = partyStore.list.find((p) => !p.is_deleted && normalizePartyName(p.name) === key)
   if (match) {
     form.supplier_id = match.id
     form.supplier_name = match.name

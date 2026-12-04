@@ -3,8 +3,22 @@ import type { Invoice, Purchase } from '@/types/models'
 
 const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100
 
+/** M/S, M/s, M.S. or Messrs at the start of a party name. */
+const MS_PREFIX = /^(?:m\s*\/\s*s\.?|m\.\s*s\.?|messrs\.?)\s+/i
+
+/** Canonical party name. Idempotent — "KANHA" and "M/s KANHA" both become "M/S KANHA". */
+export function withMsPrefix(name: string | null | undefined): string {
+  const raw = String(name || '').trim().replace(/\s+/g, ' ')
+  if (!raw) return ''
+  const rest = raw.replace(MS_PREFIX, '').trim()
+  if (!rest) return 'M/S'
+  return `M/S ${rest}`
+}
+
 export function normalizePartyName(name: string | null | undefined) {
-  return (name || '')
+  return String(name || '')
+    .trim()
+    .replace(MS_PREFIX, '')
     .trim()
     .toLowerCase()
     .replace(/\s+/g, ' ')

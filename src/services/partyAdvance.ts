@@ -2,7 +2,7 @@ import { db } from '@/data/db'
 import { nowISO } from '@/data/util'
 import { createRepo } from '@/data/repo'
 import { useAccountingStore } from '@/stores/accounting'
-import { payStatusFromPaid, payStatusFromPaidPurchase } from '@/services/partyPaymentAllocation'
+import { normalizePartyName, payStatusFromPaid, payStatusFromPaidPurchase } from '@/services/partyPaymentAllocation'
 import type {
   LedgerEntry,
   PartyAdvance,
@@ -29,14 +29,13 @@ export function openPartyAdvances(
   partyName: string,
   direction: PartyAdvanceDirection,
 ): PartyAdvance[] {
-  const nameKey = (partyName || '').trim().toLowerCase()
   return advances
     .filter((a) => {
       if (a.is_deleted || a.direction !== direction) return false
       if (a.status === 'reversed' || a.status === 'applied') return false
       if (round2(a.remaining) <= 0.01) return false
       if (partyId && a.party_id) return a.party_id === partyId
-      return (a.party_name || '').trim().toLowerCase() === nameKey
+      return normalizePartyName(a.party_name) === normalizePartyName(partyName)
     })
     .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
 }

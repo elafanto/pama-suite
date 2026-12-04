@@ -5,6 +5,7 @@ import { useFirmStore } from '@/stores/firm'
 import { usePartyStore } from '@/stores/parties'
 import { useItemStore } from '@/stores/items'
 import { useProductionStore } from '@/stores/production'
+import { normalizePartyName } from '@/services/partyPaymentAllocation'
 import { normalizePaperType, normalizeReelColor, productionBalance, REEL_LOW_STOCK_KG, reelColorLabel, reelInventorySummary, resolveConsumableFeed, resolveRemainingWeightUpdate, resolveDecklePair, deckleFromMm, deckleFromInch, formatDeckleDisplay, estimateReelWeightKg, REEL_CORE_DIA_MM, filterReelsForDeletion, filterReelLinkedMovements, buildReelConsumptionLookup, extractReelUseFromMovementNotes, STAGE_LABELS, STOCK_LABELS, CONSUMABLE_TYPES, consumableLotTotals, findDuplicateReelNosInList, findReelNosAlreadyInStock, normalizeInkColor, INK_COLOR_SUGGESTIONS, type ConsumableStockType, type ReelIntakeCondition, type ReelInventoryBreakdownRow } from '@/services/production'
 import { downloadReelAbstractStockPdf, downloadReelLowStockPdf, downloadReelPhysicalVerificationPdf, downloadReelWiseCsv, downloadReelWiseStockPdf } from '@/services/reelStockPdf'
 import { useTableSort } from '@/composables/useTableSort'
@@ -736,9 +737,10 @@ function applyStageDefaults() {
 }
 
 function selectCustomer() {
-  const key = jobForm.customer_name.trim().toLowerCase()
-  const match = partyStore.customers.find((p) => p.name.trim().toLowerCase() === key)
+  const key = normalizePartyName(jobForm.customer_name)
+  const match = partyStore.customers.find((p) => normalizePartyName(p.name) === key)
   jobForm.customer_id = match?.id || null
+  if (match) jobForm.customer_name = match.name
 }
 
 function selectItem() {

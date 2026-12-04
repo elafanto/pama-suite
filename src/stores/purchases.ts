@@ -14,6 +14,7 @@ import {
   formatAllocBreakdown,
   payStatusFromPaidPurchase,
   settleReasonLabel,
+  withMsPrefix,
   type PaymentAllocMode,
   type PaymentExcessAction,
   type PaymentSettleReason,
@@ -95,7 +96,11 @@ export const usePurchaseStore = defineStore('purchases', () => {
     const firmId = firmStore.activeFirmId
     const accounting = useAccountingStore()
 
-    const rec = await repo.create({ ...data, firm_id: firmId } as any)
+    const rec = await repo.create({
+      ...data,
+      supplier_name: withMsPrefix(data.supplier_name),
+      firm_id: firmId,
+    } as any)
 
     // Post to double-entry ledger
     await accounting.postPurchaseToLedger(rec)
@@ -110,14 +115,17 @@ export const usePurchaseStore = defineStore('purchases', () => {
   }
 
   async function update(id: string, patch: Partial<Purchase>) {
+    const namedPatch: Partial<Purchase> = typeof patch.supplier_name === 'string'
+      ? { ...patch, supplier_name: withMsPrefix(patch.supplier_name) }
+      : patch
     const existing = await repo.get(id)
-    const next = existing ? ({ ...existing, ...patch } as Purchase) : undefined
+    const next = existing ? ({ ...existing, ...namedPatch } as Purchase) : undefined
     const reelStockChanged = !!existing && !!next && purchaseReelStockChanged(existing, next)
     if (reelStockChanged) {
       await assertPurchaseReelsHaveNoConsumptionHistory(id, 'update')
     }
 
-    const rec = await repo.update(id, patch)
+    const rec = await repo.update(id, namedPatch)
     if (rec && existing) {
       const accounting = useAccountingStore()
       if (billUpdatesStock(existing) && !billUpdatesStock(rec)) {

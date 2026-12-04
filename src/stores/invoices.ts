@@ -23,6 +23,7 @@ import {
   formatAllocBreakdown,
   payStatusFromPaid,
   settleReasonLabel,
+  withMsPrefix,
   type PaymentAllocMode,
   type PaymentExcessAction,
   type PaymentSettleReason,
@@ -169,8 +170,15 @@ export const useInvoiceStore = defineStore('invoices', () => {
       }
 
       const now = nowISO()
-      rec = plain({
+      const named = {
         ...payload,
+        party_name: withMsPrefix(payload.party_name),
+        party_snapshot: payload.party_snapshot?.name
+          ? { ...payload.party_snapshot, name: withMsPrefix(payload.party_snapshot.name) }
+          : payload.party_snapshot,
+      }
+      rec = plain({
+        ...named,
         id: uid(),
         firm_id: firmId,
         bill_no: payload.bill_no.trim(),
@@ -210,7 +218,15 @@ export const useInvoiceStore = defineStore('invoices', () => {
       throw new Error(`Invoice ${existing.bill_no} cancelled hai — pehle Un-cancel karo.`)
     }
     await assertSalesMonthWritable(existing.firm_id, existing.date, patch.date)
-    const rec = await repo.update(id, patch)
+    const namedPatch: Partial<Invoice> = { ...patch }
+    if (typeof namedPatch.party_name === 'string') namedPatch.party_name = withMsPrefix(namedPatch.party_name)
+    if (namedPatch.party_snapshot?.name) {
+      namedPatch.party_snapshot = {
+        ...namedPatch.party_snapshot,
+        name: withMsPrefix(namedPatch.party_snapshot.name),
+      }
+    }
+    const rec = await repo.update(id, namedPatch)
     if (rec) {
       const accounting = useAccountingStore()
       await accounting.postSaleToLedger(rec)

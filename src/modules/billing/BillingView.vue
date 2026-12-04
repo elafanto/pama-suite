@@ -49,6 +49,7 @@ import { computeStock, findStockRowForLine } from '@/services/stock'
 import { billUpdatesStock } from '@/services/billStock'
 import { periodLabelYm, salesMonthLockMessage, salesPeriodFromDate } from '@/services/salesMonthLock'
 import { isInvoiceActive, isInvoiceCancelled } from '@/services/invoiceStatus'
+import { normalizePartyName, withMsPrefix } from '@/services/partyPaymentAllocation'
 import { computeInvoiceTotals, inferInvoiceDiscountMode, type InvoiceDiscountMode } from '@/services/invoiceTotals'
 import { resolveInvoiceTerms, normalizePaymentDays } from '@/services/invoiceTerms'
 import {
@@ -67,6 +68,12 @@ import { uid } from '@/data/util'
 // Stores
 const firmStore = useFirmStore()
 const partyStore = usePartyStore()
+
+function findPartyByName(name: string) {
+  const key = normalizePartyName(name)
+  if (!key) return undefined
+  return partyStore.list.find((p) => !p.is_deleted && normalizePartyName(p.name) === key)
+}
 const itemStore = useItemStore()
 const invoiceStore = useInvoiceStore()
 const accountingStore = useAccountingStore()
@@ -234,8 +241,7 @@ const lastAutoDest = ref('')
 
 function shippingDestinationText(): string {
   if (form.sameAsBuyer) {
-    const key = form.party_name.trim().toLowerCase()
-    const party = partyStore.list.find((p) => !p.is_deleted && p.name.toLowerCase() === key)
+    const party = findPartyByName(form.party_name)
     if (party) {
       return [party.city, party.pin].map((x) => String(x || '').trim()).filter(Boolean).join(' - ')
     }
@@ -293,9 +299,9 @@ const formSelectedParty = computed(() => {
   if (form.party_id) {
     return partyStore.list.find((p) => !p.is_deleted && p.id === form.party_id)
   }
-  const key = form.party_name.trim().toLowerCase()
+  const key = normalizePartyName(form.party_name)
   if (!key) return undefined
-  return partyStore.list.find((p) => !p.is_deleted && p.name.toLowerCase() === key)
+  return partyStore.list.find((p) => !p.is_deleted && normalizePartyName(p.name) === key)
 })
 
 const formBuyerDisplay = computed(() => {
@@ -448,13 +454,13 @@ const againstInvoiceCandidates = computed(() => {
     .filter((inv) => {
       if (!isInvoiceActive(inv) || !isTaxInvoiceDoc(inv)) return false
       if (editingId.value && inv.id === editingId.value) return false
-      if (partyKey && (inv.party_name || '').trim().toLowerCase() !== partyKey && inv.party_id !== form.party_id) {
+      if (partyKey && normalizePartyName(inv.party_name) !== normalizePartyName(form.party_name) && inv.party_id !== form.party_id) {
         // Still allow search across parties when query typed
         if (!q) return false
       }
       if (!q) {
         if (!partyKey) return true
-        return (inv.party_name || '').trim().toLowerCase() === partyKey || inv.party_id === form.party_id
+        return normalizePartyName(inv.party_name) === normalizePartyName(form.party_name) || inv.party_id === form.party_id
       }
       const hay = `${inv.bill_no} ${inv.party_name} ${inv.date} ${inv.grand_total}`.toLowerCase()
       return hay.includes(q)
@@ -552,10 +558,10 @@ watch(() => firmStore.activeFirmId, () => {
 
 // Autocomplete customer selection
 function handleCustSelect() {
-  const key = form.party_name.trim().toLowerCase()
-  const match = partyStore.list.find(p => !p.is_deleted && p.name.toLowerCase() === key)
+  const match = findPartyByName(form.party_name)
   if (match) {
     form.party_id = match.id
+    form.party_name = match.name
     form.ship.name = match.name
     form.ship.addr = match.addr
     form.ship.city = match.city
@@ -589,8 +595,7 @@ function detectGstType() {
   }
 
   if (form.sameAsBuyer) {
-    const key = form.party_name.trim().toLowerCase()
-    const c = partyStore.list.find(p => !p.is_deleted && p.name.toLowerCase() === key)
+    const c = findPartyByName(form.party_name)
     if (c) {
       place = { gstin: c.gst || form.ship.gstin, state: c.state || form.ship.state }
     }
@@ -834,7 +839,7 @@ function onPayStatusChange() {
 
 const buyerGstin = computed(() => {
   if (form.sameAsBuyer) {
-    const c = partyStore.list.find(p => !p.is_deleted && p.name.toLowerCase() === form.party_name.trim().toLowerCase())
+    const c = findPartyByName(form.party_name)
     return c?.gst || ''
   }
   return form.ship.gstin
@@ -1115,7 +1120,13 @@ async function saveInvoice() {
     if (!confirm(msg)) return
   }
 
-  const customerObj = partyStore.list.find(p => !p.is_deleted && p.name.toLowerCase() === form.party_name.trim().toLowerCase())
+  const customerObj = findPartyByName(form.party_name)
+  if (customerObj) {
+    form.party_name = customerObj.name
+    form.party_id = customerObj.id
+  } else if (form.party_name.trim()) {
+    form.party_name = withMsPrefix(form.party_name)
+  }
 
   const challan = isDeliveryChallan(form.doc_type)
   let finalPayStatus = form.pay_status

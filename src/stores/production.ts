@@ -4,6 +4,7 @@ import { db } from '@/data/db'
 import { uid, nowISO } from '@/data/util'
 import { useFirmStore } from './firm'
 import { logActivity } from '@/services/activityLog'
+import { withMsPrefix } from '@/services/partyPaymentAllocation'
 import {
   consumePaperReel,
   consumeConsumableLot,
@@ -57,6 +58,7 @@ export const useProductionStore = defineStore('production', () => {
     const now = nowISO()
     const rec = plain({
       ...data,
+      customer_name: withMsPrefix(data.customer_name),
       id: uid(),
       firm_id: firm.activeFirmId,
       created_at: now,
