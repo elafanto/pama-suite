@@ -27,7 +27,7 @@ import {
   type PaymentExcessAction,
   type PaymentSettleReason,
 } from '@/services/partyPaymentAllocation'
-import { planInvoicePaymentClear } from '@/services/paymentReversal'
+import { findCoveringPayVouchers, planInvoicePaymentClear } from '@/services/paymentReversal'
 import { resolvePaymentClearAction } from '@/services/paymentClear'
 import { isSalesMonthLocked, salesMonthLockMessage, salesPeriodFromDate } from '@/services/salesMonthLock'
 import { usePartyAdvanceStore } from '@/stores/partyAdvances'
@@ -51,6 +51,15 @@ async function assertSalesMonthWritable(firmId: string, ...dates: Array<string |
       throw new Error(salesMonthLockMessage(salesPeriodFromDate(d) || String(d || '')))
     }
   }
+}
+
+async function hasCoveringPayVoucher(billId: string, firmId: string) {
+  const vouchers = await db.vouchers
+    .where('firm_id')
+    .equals(firmId)
+    .filter((v) => !v.is_deleted && (v.type === 'RECEIPT' || v.type === 'PAYMENT'))
+    .toArray()
+  return findCoveringPayVouchers(billId, vouchers).length > 0
 }
 
 async function syncReceiptVoucher(invoice: Invoice) {
@@ -81,7 +90,9 @@ async function reverseInvoiceEffects(invoice: Invoice) {
 async function restoreInvoiceEffects(invoice: Invoice) {
   const accounting = useAccountingStore()
   await accounting.postSaleToLedger(invoice)
-  await syncReceiptVoucher(invoice)
+  if (!(await hasCoveringPayVoucher(invoice.id, invoice.firm_id))) {
+    await syncReceiptVoucher(invoice)
+  }
   await recordInvoiceMovements(invoice)
 }
 
@@ -203,7 +214,22 @@ export const useInvoiceStore = defineStore('invoices', () => {
     if (rec) {
       const accounting = useAccountingStore()
       await accounting.postSaleToLedger(rec)
-      await syncReceiptVoucher(rec)
+      const paidBefore = money(existing.amt_paid || 0)
+      const paidAfter = money(rec.amt_paid || 0)
+      const paidTouched = patch.amt_paid != null && Math.abs(paidBefore - paidAfter) > 0.01
+      const covering = await hasCoveringPayVoucher(existing.id, existing.firm_id)
+      // A recorded receipt/allocation voucher is the source of truth.
+      // Editing the bill must not wipe it. Payment amount changes go through Record / Clear Payment.
+      if (covering && paidTouched) {
+        await repo.update(id, {
+          amt_paid: existing.amt_paid,
+          pay_status: existing.pay_status,
+          last_payment_date: existing.last_payment_date,
+        })
+      } else if (!covering && paidTouched) {
+        const refreshed = await repo.get(id)
+        if (refreshed) await syncReceiptVoucher(refreshed)
+      }
       await recordInvoiceMovements(rec)
       await logActivity(rec.firm_id, 'update', 'invoice', rec.id, `Invoice ${rec.bill_no} updated`)
     }
@@ -331,7 +357,11 @@ export const useInvoiceStore = defineStore('invoices', () => {
 
       const accounting = useAccountingStore()
       const settleNote = `${note}${note ? ' | ' : ''}${reasonText} ₹${writeOffAmt.toFixed(2)}`
-      await accounting.postPaymentVoucher(id, 'invoice', applied, true, writeOffAmt, payDate, settleNote)
+      await accounting.postPaymentVoucher(
+        id, 'invoice', applied, true, writeOffAmt, payDate, settleNote,
+        'Bank Account (Primary)',
+        { replace: false },
+      )
       await load()
       return
     }
@@ -348,42 +378,24 @@ export const useInvoiceStore = defineStore('invoices', () => {
     const billNos: Record<string, string> = {}
     for (const allocation of allocations) {
       const inv = firmInvoices.find((row) => row.id === allocation.id)
-      if (!inv) continue
-      billNos[inv.id] = inv.bill_no
-      const newAmtPaid = money((inv.amt_paid || 0) + allocation.amount)
-      await repo.update(inv.id, {
-        amt_paid: newAmtPaid,
-        pay_status: payStatusFromPaid(inv.grand_total, newAmtPaid),
-        last_payment_date: payDate,
-      })
+      if (inv) billNos[inv.id] = inv.bill_no
     }
 
     const accounting = useAccountingStore()
     const appliedTotal = allocationAppliedTotal(allocations)
     const excess = money(paymentAmount - appliedTotal)
-    const breakdown = formatAllocBreakdown(allocations, billNos)
-    const allocTag = buildAllocTag(allocations, billNos)
-
     if (excess > 0.01 && excessAction === 'block') {
       throw new Error(
         `₹${excess.toFixed(2)} bills se zyada hai. Amount kam karein, ya excess ko Advance / Ignore choose karein.`,
       )
     }
 
+    const breakdown = formatAllocBreakdown(allocations, billNos)
+    const allocTag = buildAllocTag(allocations, billNos)
     let voucherCash = paymentAmount
     let excessNote = ''
     if (excess > 0.01 && excessAction === 'advance') {
       voucherCash = appliedTotal
-      const advanceStore = usePartyAdvanceStore()
-      await advanceStore.record({
-        party_id: existing.party_id,
-        party_name: existing.party_name,
-        direction: 'in',
-        date: payDate,
-        amount: excess,
-        mode: 'bank',
-        narration: `Excess from receipt on ${existing.bill_no}${note ? ` — ${note}` : ''}`,
-      })
       excessNote = `Excess ₹${excess.toFixed(2)} → customer advance`
     } else if (excess > 0.01 && excessAction === 'ignore') {
       voucherCash = appliedTotal
@@ -394,7 +406,35 @@ export const useInvoiceStore = defineStore('invoices', () => {
       ? `Lump ₹${paymentAmount.toLocaleString('en-IN')} · ${breakdown}`
       : breakdown
     const finalNote = [note, lumpPrefix, excessNote, allocTag].filter(Boolean).join(' | ')
-    await accounting.postPaymentVoucher(id, 'invoice', voucherCash, false, 0, payDate, finalNote)
+    await accounting.postPaymentVoucher(
+      id, 'invoice', voucherCash, false, 0, payDate, finalNote,
+      'Bank Account (Primary)',
+      { replace: false },
+    )
+
+    for (const allocation of allocations) {
+      const inv = firmInvoices.find((row) => row.id === allocation.id)
+      if (!inv) continue
+      const newAmtPaid = money((inv.amt_paid || 0) + allocation.amount)
+      await repo.update(inv.id, {
+        amt_paid: newAmtPaid,
+        pay_status: payStatusFromPaid(inv.grand_total, newAmtPaid),
+        last_payment_date: payDate,
+      })
+    }
+
+    if (excess > 0.01 && excessAction === 'advance') {
+      const advanceStore = usePartyAdvanceStore()
+      await advanceStore.record({
+        party_id: existing.party_id,
+        party_name: existing.party_name,
+        direction: 'in',
+        date: payDate,
+        amount: excess,
+        mode: 'bank',
+        narration: `Excess from receipt on ${existing.bill_no}${note ? ` — ${note}` : ''}`,
+      })
+    }
 
     await load()
   }

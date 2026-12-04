@@ -371,6 +371,7 @@ const trialBalanceReport = computed(() => {
 
 const ledgerHealth = computed(() => accountingStore.verifyTrialBalance(reportAsOnDate.value))
 const rebuilding = ref(false)
+const repairing = ref(false)
 async function doRebuildLedger() {
       if (!confirm('Rebuild ledger from live invoices & purchases?\n\nCancelled bills ledger se nikal jayenge. Safe & idempotent — re-posts every sale/purchase voucher using the corrected tax logic.')) return
   rebuilding.value = true
@@ -379,6 +380,17 @@ async function doRebuildLedger() {
     alert(`Ledger rebuilt ✓\n${r.invoices} live invoices + ${r.purchases} purchases re-posted. Cancelled bills excluded.`)
   } finally {
     rebuilding.value = false
+  }
+}
+
+async function doRepairPayments() {
+  if (!confirm('Jis bill par amount paid hai lekin receipt/payment voucher nahi hai, unke liye missing voucher banaun?\n\nJahan voucher pehle se hai, use nahi chheda jayega.')) return
+  repairing.value = true
+  try {
+    const r = await accountingStore.repairMissingPaymentVouchers()
+    alert(`Payment repair ✓\n${r.invoices} invoices + ${r.purchases} purchases ke missing vouchers ban gaye.\n\nParty Ledger aur Payment list refresh karke check karo.`)
+  } finally {
+    repairing.value = false
   }
 }
 
@@ -631,7 +643,10 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
             <span :class="['pp-badge', ledgerHealth.balanced ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700']">
               {{ ledgerHealth.balanced ? '✓ Balanced' : `⚠ Off by ₹${n2(Math.abs(ledgerHealth.diff))}` }}
             </span>
-            <button class="pp-btn pp-btn-ghost !py-1.5" :disabled="rebuilding" @click="doRebuildLedger">
+            <button class="pp-btn pp-btn-ghost !py-1.5" :disabled="rebuilding || repairing" @click="doRepairPayments">
+              {{ repairing ? 'Repairing…' : 'Repair Payments' }}
+            </button>
+            <button class="pp-btn pp-btn-ghost !py-1.5" :disabled="rebuilding || repairing" @click="doRebuildLedger">
               {{ rebuilding ? 'Rebuilding…' : '🔧 Rebuild Ledger' }}
             </button>
           </div>

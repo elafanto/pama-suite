@@ -238,7 +238,8 @@ describe('party ledger open advances vs outstanding', () => {
 
     expect(result.totals.balance).toBe(7000)
     expect(result.totals.outstanding).toBe(7000)
-    expect(result.rows.find((r) => r.id === 'inv-1:bill')?.outstanding).toBe(7000)
+    // Advance is dated after the bill, so the bill row keeps the outstanding at bill time.
+    expect(result.rows.find((r) => r.id === 'inv-1:bill')?.outstanding).toBe(10000)
     expect(result.rows.find((r) => r.id === 'adv-1:adv')?.outstanding).toBe(3000)
   })
 
@@ -303,9 +304,10 @@ describe('party ledger open advances vs outstanding', () => {
     }, [], advances)
 
     // Credits: applied 4000 (fallback paid) + open advance 1000 = 5000 → outstanding 5000
+    // Bill row shows outstanding after the earlier advance, before the later receipt.
     expect(result.totals.balance).toBe(5000)
     expect(result.totals.outstanding).toBe(5000)
-    expect(result.rows.find((r) => r.id === 'inv-2:bill')?.outstanding).toBe(5000)
+    expect(result.rows.find((r) => r.id === 'inv-2:bill')?.outstanding).toBe(9000)
   })
 
   it('shows zero outstanding when open advance exceeds bills', () => {

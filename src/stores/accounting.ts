@@ -9,6 +9,7 @@ import { isInvoiceActive } from '@/services/invoiceStatus'
 import { isDeliveryChallan } from '@/services/invoiceDoc'
 import { invoiceTaxableSales } from '@/services/invoiceTotals'
 import { softDeleteAttachmentsForEntity } from '@/services/documentAttachments'
+import { findCoveringPayVouchers } from '@/services/paymentReversal'
 import type { Voucher, Account, LedgerEntry, Invoice, Purchase } from '@/types/models'
 
 const vouchersRepo = createRepo<Voucher>(db.vouchers)
@@ -351,13 +352,19 @@ export const useAccountingStore = defineStore('accounting', () => {
     writeOffAmt: number,
     date: string,
     note: string,
-    paymentAccountName = 'Bank Account (Primary)'
+    paymentAccountName = 'Bank Account (Primary)',
+    opts?: { replace?: boolean },
   ) {
     const firmStore = useFirmStore()
     const firmId = firmStore.activeFirmId
     if (!firmId) return
 
-    await reverseLedgerByRef(refId + '_PAY')
+    // Default replace keeps a single voucher in sync with a bill's amt_paid
+    // (invoice/purchase form). Record Payment passes replace:false so each
+    // receipt is its own voucher and earlier receipts are not wiped.
+    if (opts?.replace !== false) {
+      await reverseLedgerByRef(refId + '_PAY')
+    }
 
     const entries: LedgerEntry[] = []
     const now = date || nowISO().split('T')[0]
@@ -659,6 +666,70 @@ export const useAccountingStore = defineStore('accounting', () => {
     return { invoices: activeInvoices.length, purchases: purchases.length }
   }
 
+  /** Create missing receipt/payment vouchers for bills that have amt_paid but no voucher. */
+  async function repairMissingPaymentVouchers(): Promise<{ invoices: number; purchases: number }> {
+    const firmId = useFirmStore().activeFirmId
+    if (!firmId) return { invoices: 0, purchases: 0 }
+    await load()
+
+    const liveVouchers = vouchers.value.filter((v) => !v.is_deleted)
+    const invoices = await db.invoices.where('firm_id').equals(firmId).toArray()
+    const purchases = await db.purchases.where('firm_id').equals(firmId).toArray()
+    const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100
+    let invoiceCount = 0
+    let purchaseCount = 0
+
+    for (const inv of invoices) {
+      if (!isInvoiceActive(inv) || isDeliveryChallan(inv)) continue
+      if (String(inv.doc_type || 'INVOICE').toUpperCase() === 'CREDIT_NOTE') continue
+      const paid = round2(inv.amt_paid || 0)
+      if (paid <= 0.01) continue
+      if (findCoveringPayVouchers(inv.id, liveVouchers).length) continue
+      const writeOffMatch = (inv.notes || '').match(/\[Write-off:\s*₹?([\d,.]+)/i)
+      const writeOff = writeOffMatch ? round2(Number(String(writeOffMatch[1]).replace(/,/g, '')) || 0) : 0
+      const cash = writeOff > 0.01 ? round2(Math.max(0, paid - writeOff)) : paid
+      const date = String(inv.last_payment_date || inv.date || '').slice(0, 10)
+      await postPaymentVoucher(
+        inv.id,
+        'invoice',
+        cash,
+        writeOff > 0.01,
+        writeOff,
+        date,
+        'Repaired missing receipt',
+        'Bank Account (Primary)',
+        { replace: false },
+      )
+      invoiceCount += 1
+    }
+
+    for (const pur of purchases) {
+      if (pur.is_deleted) continue
+      const paid = round2(pur.amt_paid || 0)
+      if (paid <= 0.01) continue
+      if (findCoveringPayVouchers(pur.id, liveVouchers).length) continue
+      const writeOffMatch = (pur.notes || '').match(/\[Write-off:\s*₹?([\d,.]+)/i)
+      const writeOff = writeOffMatch ? round2(Number(String(writeOffMatch[1]).replace(/,/g, '')) || 0) : 0
+      const cash = writeOff > 0.01 ? round2(Math.max(0, paid - writeOff)) : paid
+      const date = String(pur.last_payment_date || pur.received_date || pur.date || '').slice(0, 10)
+      await postPaymentVoucher(
+        pur.id,
+        'purchase',
+        cash,
+        writeOff > 0.01,
+        writeOff,
+        date,
+        'Repaired missing payment',
+        'Bank Account (Primary)',
+        { replace: false },
+      )
+      purchaseCount += 1
+    }
+
+    await load()
+    return { invoices: invoiceCount, purchases: purchaseCount }
+  }
+
   return {
     accounts,
     vouchers,
@@ -679,5 +750,6 @@ export const useAccountingStore = defineStore('accounting', () => {
     getBalanceSheet,
     verifyTrialBalance,
     rebuildLedger,
+    repairMissingPaymentVouchers,
   }
 })
