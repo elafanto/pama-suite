@@ -217,7 +217,7 @@ const initialFormState = () => ({
   dest: '',
   distance: 0,
   docNo: '',
-  payment: 'CASH',
+  payment: 'CC',
   gst_type: 'intra' as GstType,
   items: [] as InvoiceItemLine[],
   notes: '',
@@ -828,15 +828,6 @@ watch(activeTab, (tab) => {
 
 watch([ewayFrom, ewayTo], () => refreshEwaySelection())
 
-// Payment handler auto-fills
-function onPayStatusChange() {
-  if (form.pay_status === 'PAID') {
-    form.amt_paid = grandTotal.value
-  } else if (form.pay_status === 'UNPAID') {
-    form.amt_paid = 0
-  }
-}
-
 const buyerGstin = computed(() => {
   if (form.sameAsBuyer) {
     const c = findPartyByName(form.party_name)
@@ -1129,14 +1120,11 @@ async function saveInvoice() {
   }
 
   const challan = isDeliveryChallan(form.doc_type)
-  let finalPayStatus = form.pay_status
-  let amtPaid = form.amt_paid
-  if (challan) {
-    finalPayStatus = 'UNPAID'
-    amtPaid = 0
-  } else if (Math.abs(form.amt_paid - grandTotal.value) < 0.01) finalPayStatus = 'PAID'
-  else if (form.amt_paid > 0 && form.amt_paid < grandTotal.value) finalPayStatus = 'PARTIAL'
-  else if (form.amt_paid === 0) finalPayStatus = 'UNPAID'
+  const editingInvoiceRow = editingId.value
+    ? invoiceStore.list.find((row) => row.id === editingId.value)
+    : undefined
+  const finalPayStatus = challan || !editingInvoiceRow ? 'UNPAID' : (editingInvoiceRow.pay_status || 'UNPAID')
+  const amtPaid = challan || !editingInvoiceRow ? 0 : (editingInvoiceRow.amt_paid || 0)
 
   const invoiceData: Omit<Invoice, 'id' | 'firm_id' | 'created_at' | 'updated_at' | 'is_deleted' | '_dirty'> = {
     doc_type: form.doc_type,
@@ -2175,24 +2163,15 @@ onMounted(async () => {
 
           <div class="border-t border-slate-200 pt-4 space-y-3" v-if="!isChallanForm">
             <div>
-              <label class="pp-label">Payment mode</label>
+              <label class="pp-label">Payment terms</label>
               <select v-model="form.payment" class="pp-input">
+                <option value="CC">Credit Account</option>
                 <option value="CASH">Cash</option>
                 <option value="BANK">Bank Transfer (RTGS/NEFT)</option>
-                <option value="CC">Credit Account</option>
               </select>
-            </div>
-            <div>
-              <label class="pp-label">Payment Status</label>
-              <select v-model="form.pay_status" @change="onPayStatusChange" class="pp-input">
-                <option value="UNPAID">Unpaid</option>
-                <option value="PARTIAL">Partial</option>
-                <option value="PAID">Paid (Full)</option>
-              </select>
-            </div>
-            <div v-if="form.pay_status !== 'UNPAID'">
-              <label class="pp-label">Amount Paid (₹)</label>
-              <input v-model.number="form.amt_paid" type="number" class="pp-input" />
+              <p class="text-[11px] text-slate-500 mt-1 leading-snug">
+                Sirf bill pe print hota hai. Paisa Record Payment se record karo — status yahan se nahi badlega.
+              </p>
             </div>
           </div>
 
