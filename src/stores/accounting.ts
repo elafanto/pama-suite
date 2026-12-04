@@ -376,6 +376,9 @@ export const useAccountingStore = defineStore('accounting', () => {
       return
     }
 
+    const cashAccount = /cash/i.test(paymentAccountName) && !/bank/i.test(paymentAccountName)
+    const moneyAccountId = cashAccount ? `${firmId}_1001` : `${firmId}_1002`
+
     if (refType === 'invoice') {
       // Receipt: Dr Bank/Cash / Cr Sundry Debtors
       // Plus optional write-off: Dr Round Off Expense
@@ -383,7 +386,7 @@ export const useAccountingStore = defineStore('accounting', () => {
       if (!bill) return
 
       entries.push({
-        accountId: `${firmId}_1002`, // Bank
+        accountId: moneyAccountId,
         accountName: paymentAccountName,
         debit: cashAmount,
         credit: 0,
@@ -406,7 +409,7 @@ export const useAccountingStore = defineStore('accounting', () => {
       })
 
       const narration = `Receipt for Bill ${bill.bill_no} — ${bill.party_name}${note ? ' | ' + note : ''}`
-      await postVoucher(now, 'RECEIPT', narration, entries, refId + '_PAY', 'receipt')
+      return postVoucher(now, 'RECEIPT', narration, entries, refId + '_PAY', 'receipt')
     } else {
       // Payment: Dr Sundry Creditors / Cr Bank/Cash
       // Plus optional write-off: Cr Round Off Expense
@@ -421,7 +424,7 @@ export const useAccountingStore = defineStore('accounting', () => {
       })
 
       entries.push({
-        accountId: `${firmId}_1002`,
+        accountId: moneyAccountId,
         accountName: paymentAccountName,
         debit: 0,
         credit: cashAmount,
@@ -437,7 +440,7 @@ export const useAccountingStore = defineStore('accounting', () => {
       }
 
       const narration = `Payment for Bill ${pur.bill_no} — ${pur.supplier_name}${note ? ' | ' + note : ''}`
-      await postVoucher(now, 'PAYMENT', narration, entries, refId + '_PAY', 'payment')
+      return postVoucher(now, 'PAYMENT', narration, entries, refId + '_PAY', 'payment')
     }
   }
 

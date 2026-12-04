@@ -21,6 +21,7 @@ import { numberToWords } from '@/services/numberToWords'
 import { openStatementPrint } from '@/services/billingStatements'
 import { getEwayEligibility, downloadEwayJson } from '@/services/ewayBill'
 import { downloadInvoicePdf, bulkDownloadInvoicePdf, INVOICE_PDF_COPY_OPTIONS, type InvoicePdfCopy } from '@/services/invoicePdf'
+import { downloadReceiptPdf } from '@/services/receiptPdf'
 import { resolveFirmSignature } from '@/services/firmSignature'
 import { resolveLivePartyDetails, resolveLiveShipDetails, type PartyLookup } from '@/services/invoiceDisplay'
 import { peekDocNo } from '@/services/invoiceNumber'
@@ -49,7 +50,7 @@ import { computeStock, findStockRowForLine } from '@/services/stock'
 import { billUpdatesStock } from '@/services/billStock'
 import { periodLabelYm, salesMonthLockMessage, salesPeriodFromDate } from '@/services/salesMonthLock'
 import { isInvoiceActive, isInvoiceCancelled } from '@/services/invoiceStatus'
-import { normalizePartyName, withMsPrefix } from '@/services/partyPaymentAllocation'
+import { normalizePartyName } from '@/services/partyPaymentAllocation'
 import { computeInvoiceTotals, inferInvoiceDiscountMode, type InvoiceDiscountMode } from '@/services/invoiceTotals'
 import { resolveInvoiceTerms, normalizePaymentDays } from '@/services/invoiceTerms'
 import {
@@ -84,7 +85,7 @@ const showQuickCust = ref(false)
 const showQuickItem = ref(false)
 const quickCust = reactive<NewParty>({
   name: '', roles: ['customer'], gst: '', phone: '', email: '', addr: '',
-  city: '', pin: '', state: '05', is_consumer: false, bank: '', acno: '', ifsc: '', acname: '',
+  city: '', pin: '', state: '05', is_consumer: false, party_kind: 'firm', bank: '', acno: '', ifsc: '', acname: '',
   payment_days: null,
 })
 const quickItem = reactive<NewItem>({
@@ -151,6 +152,8 @@ const payApplyAdvance = ref(true)
 const payAllocMode = ref<PaymentAllocMode>('fifo')
 const payExcessAction = ref<PaymentExcessAction>('advance')
 const paySettleReason = ref<PaymentSettleReason>('settlement')
+const payMode = ref<'bank' | 'cash'>('bank')
+const payUtr = ref('')
 
 // Print Preview State
 const showPrintPreview = ref(false)
@@ -209,9 +212,9 @@ const initialFormState = () => ({
   },
   dispatch: 'Road',
   lr: '',
-  vehicle: 'UK 04 CA 5262',
+  vehicle: '',
   transMode: '1',
-  transporterName: 'Yusuf',
+  transporterName: '',
   transporterId: '',
   eway: '',
   dest: '',
@@ -302,6 +305,32 @@ const formSelectedParty = computed(() => {
   const key = normalizePartyName(form.party_name)
   if (!key) return undefined
   return partyStore.list.find((p) => !p.is_deleted && normalizePartyName(p.name) === key)
+})
+
+const partyBillHint = computed(() => {
+  const party = formSelectedParty.value
+  const key = normalizePartyName(form.party_name)
+  if (!party && !key) return null
+  const bills = invoiceStore.list.filter((inv) => {
+    if (!isInvoiceActive(inv) || hidesBillReceivable(inv)) return false
+    if (party?.id && inv.party_id === party.id) return true
+    return normalizePartyName(inv.party_name) === key
+  })
+  const open = bills
+    .map((inv) => ({
+      billNo: inv.bill_no,
+      due: Math.round(Math.max(0, inv.grand_total - (inv.amt_paid || 0)) * 100) / 100,
+      paidOn: inv.last_payment_date || '',
+    }))
+    .filter((row) => row.due > 0.01)
+  const outstanding = Math.round(open.reduce((sum, row) => sum + row.due, 0) * 100) / 100
+  const lastPay = bills.map((inv) => inv.last_payment_date || '').filter(Boolean).sort().at(-1) || ''
+  return {
+    outstanding,
+    lastPay,
+    open,
+    creditDays: party?.payment_days ?? null,
+  }
 })
 
 const formBuyerDisplay = computed(() => {
@@ -429,7 +458,35 @@ function resetForm() {
   transportExtraOpen.value = false
   lastAutoDest.value = ''
   Object.assign(form, initialFormState())
+  applyBillDefaults()
   addRow()
+}
+
+function billDefaultKey() {
+  return `pama-bill-defaults:${firmStore.activeFirmId || 'none'}`
+}
+
+function applyBillDefaults() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(billDefaultKey()) || '{}') as {
+      vehicle?: string
+      transporterName?: string
+      payment?: string
+    }
+    if (saved.vehicle) form.vehicle = saved.vehicle
+    if (saved.transporterName) form.transporterName = saved.transporterName
+    if (saved.payment) form.payment = saved.payment
+  } catch {
+    /* ignore bad local defaults */
+  }
+}
+
+function saveBillDefaults() {
+  localStorage.setItem(billDefaultKey(), JSON.stringify({
+    vehicle: form.vehicle,
+    transporterName: form.transporterName,
+    payment: form.payment,
+  }))
 }
 
 const isChallanForm = computed(() => isDeliveryChallan(form.doc_type))
@@ -846,7 +903,7 @@ const gstinFeedback = computed(() => {
 function openQuickCust() {
   Object.assign(quickCust, {
     name: form.party_name.trim() || '', roles: ['customer'], gst: '', phone: '', email: '', addr: '',
-    city: '', pin: '', state: '05', is_consumer: false, bank: '', acno: '', ifsc: '', acname: '',
+    city: '', pin: '', state: '05', is_consumer: false, party_kind: 'firm', bank: '', acno: '', ifsc: '', acname: '',
     payment_days: null,
   })
   showQuickCust.value = true
@@ -1099,8 +1156,8 @@ async function saveInvoice() {
     return alert(`Stock guard: tracked item quantity exceeds on-hand.\n\n${stockGuardMessage.value}`)
   }
 
-  if (isDuplicateBillNo.value && editingId.value) {
-    if (!confirm('This invoice number already exists. Continue anyway?')) return
+  if (isDuplicateBillNo.value) {
+    return alert(`Invoice number ${form.bill_no} already exists. Save nahi hoga.`)
   }
 
   if (editingId.value && !form.bill_no.trim()) return alert('Invoice number required')
@@ -1116,7 +1173,9 @@ async function saveInvoice() {
     form.party_name = customerObj.name
     form.party_id = customerObj.id
   } else if (form.party_name.trim()) {
-    form.party_name = withMsPrefix(form.party_name)
+    const created = await partyStore.ensure(form.party_name, 'customer', { party_kind: 'firm' })
+    form.party_name = created.name
+    form.party_id = created.id
   }
 
   const challan = isDeliveryChallan(form.doc_type)
@@ -1206,12 +1265,11 @@ async function saveInvoice() {
       alert(`${kind} ${savedInvoice.bill_no} saved.${ewayNote}\n\nPDF download shuru ho gaya — preview me dubara PDF le sakte ho.`)
     }
 
-    validItems.forEach(async row => {
+    saveBillDefaults()
+    for (const row of validItems) {
       const it = itemStore.list.find(item => !item.is_deleted && item.name.toLowerCase() === row.name.toLowerCase())
-      if (it) {
-        await itemStore.update(it.id, { rate: row.rate })
-      }
-    })
+      if (it) await itemStore.update(it.id, { rate: row.rate })
+    }
 
     resetForm()
     if (wasEditing) activeTab.value = 'history'
@@ -1394,6 +1452,8 @@ function openPaymentModal(inv: Invoice) {
   payAllocMode.value = 'fifo'
   payExcessAction.value = 'advance'
   paySettleReason.value = 'settlement'
+  payMode.value = 'bank'
+  payUtr.value = ''
   showPaymentModal.value = true
   void partyAdvanceStore.load()
 }
@@ -1452,8 +1512,8 @@ const payPreview = computed(() => {
 async function clearInvoicePayment(inv: Invoice) {
   if ((inv.amt_paid || 0) <= 0) return
   const ok = confirm(
-    `Invoice ${inv.bill_no} se ₹${n2(inv.amt_paid)} payment hata den?\n\n`
-    + 'Lump / bank payment ho to us receipt voucher aur ALLOC wali linked bills bhi clear hongi — party ledger se payment hat jayega.',
+    `Invoice ${inv.bill_no} ki latest receipt reverse karein?\n\n`
+    + 'Sirf us ek receipt ki amount bills se kategi. Baaki receipts rahengi.',
   )
   if (!ok) return
   try {
@@ -1486,8 +1546,10 @@ async function savePayment() {
       await invoiceStore.load()
     }
 
+    let receipt: { voucherNo: string; amount: number; account: string } | undefined
     if (remaining > 0.01) {
-      await invoiceStore.recordPayment(
+      const account = payMode.value === 'cash' ? 'Cash in Hand' : 'Bank Account (Primary)'
+      const saved = await invoiceStore.recordPayment(
         payInvoiceId.value,
         remaining,
         payWriteOff.value,
@@ -1498,16 +1560,34 @@ async function savePayment() {
           mode: payAllocMode.value,
           excessAction: payExcessAction.value,
           settleReason: paySettleReason.value,
+          paymentAccount: account,
+          utr: payUtr.value,
         },
       )
+      if (saved?.voucherNo) {
+        receipt = { voucherNo: saved.voucherNo, amount: saved.amount, account }
+      }
     }
 
     showPaymentModal.value = false
+    const receiptLine = receipt ? `\nReceipt ${receipt.voucherNo}` : ''
     alert(
-      advanceApplied > 0.01
-        ? `Payment recorded. Advance ₹${n2(advanceApplied)} applied` + (remaining > 0.01 ? `, bank/cash ₹${n2(remaining)}.` : '.')
-        : 'Payment recorded successfully!',
+      (advanceApplied > 0.01
+        ? `Payment recorded. Advance ₹${n2(advanceApplied)} applied` + (remaining > 0.01 ? `, ₹${n2(remaining)}.` : '.')
+        : 'Payment recorded successfully!') + receiptLine,
     )
+    if (receipt && inv && confirm('Receipt PDF download karein?')) {
+      downloadReceiptPdf({
+        firmName: firmStore.activeFirm?.name || '',
+        voucherNo: receipt.voucherNo,
+        date: payDate.value,
+        partyName: inv.party_name,
+        billNo: inv.bill_no,
+        amount: receipt.amount,
+        account: receipt.account,
+        utr: payUtr.value,
+      })
+    }
   } catch (err: any) {
     alert(err?.message || 'Payment record fail')
   }
@@ -1806,6 +1886,13 @@ onMounted(async () => {
               </div>
               <input v-model="form.party_name" list="customerList" @input="handleCustSelect" class="pp-input !py-1.5 !text-sm" placeholder="Search or type buyer name..." />
               <p v-if="gstinFeedback.msg" class="text-[10px] mt-0.5" :class="gstinFeedback.ok ? 'text-emerald-600' : 'text-amber-600'">{{ gstinFeedback.msg }}</p>
+              <div v-if="partyBillHint" class="mt-1 rounded border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] text-slate-600 space-y-0.5">
+                <p>Outstanding now: <strong class="text-rose-700">₹{{ n2(partyBillHint.outstanding) }}</strong>
+                  <span v-if="partyBillHint.creditDays != null"> · Credit {{ partyBillHint.creditDays }} days</span>
+                </p>
+                <p v-if="partyBillHint.lastPay">Last payment: {{ partyBillHint.lastPay }}</p>
+                <p v-if="partyBillHint.open.length">Open: {{ partyBillHint.open.slice(0, 4).map((row) => `${row.billNo} ₹${n2(row.due)}`).join(' · ') }}</p>
+              </div>
             </div>
             <div>
               <label class="pp-label !mb-0.5">Reference / PO No.</label>
@@ -2171,6 +2258,9 @@ onMounted(async () => {
               </select>
               <p class="text-[11px] text-slate-500 mt-1 leading-snug">
                 Sirf bill pe print hota hai. Paisa Record Payment se record karo — status yahan se nahi badlega.
+                <span v-if="formSelectedParty">
+                  Terms: payment within {{ formSelectedParty.payment_days ?? '______' }} days.
+                </span>
               </p>
             </div>
           </div>
@@ -2358,6 +2448,7 @@ onMounted(async () => {
                               inv.pay_status === 'PARTIAL' ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700']"
                 >
                   {{ inv.pay_status }}
+                  <span v-if="inv.ledger_pending" class="block text-[10px] text-rose-700">Ledger pending</span>
                 </span>
               </td>
               <td class="px-4 py-2.5 text-right whitespace-nowrap">
@@ -2580,6 +2671,17 @@ onMounted(async () => {
             <input v-model.number="payAmount" type="number" step="0.01" class="pp-input" />
           </div>
           <div>
+            <label class="pp-label">Received in</label>
+            <select v-model="payMode" class="pp-input">
+              <option value="bank">Bank Account</option>
+              <option value="cash">Cash in Hand</option>
+            </select>
+          </div>
+          <div>
+            <label class="pp-label">UTR / cheque no.</label>
+            <input v-model="payUtr" class="pp-input" placeholder="UTR, cheque, or reference" />
+          </div>
+          <div>
             <label class="pp-label">Receipt Date</label>
             <input v-model="payDate" type="date" class="pp-input" />
           </div>
@@ -2703,6 +2805,13 @@ onMounted(async () => {
     <PpModal v-if="showQuickCust" title="Add Customer" @close="showQuickCust = false">
       <div class="space-y-3">
         <div><label class="pp-label">Name *</label><input v-model="quickCust.name" class="pp-input" /></div>
+        <div>
+          <label class="pp-label">Customer type</label>
+          <select v-model="quickCust.party_kind" class="pp-input">
+            <option value="firm">Firm (M/S)</option>
+            <option value="individual">Individual (no M/S)</option>
+          </select>
+        </div>
         <div class="grid grid-cols-2 gap-3">
           <div><label class="pp-label">GSTIN</label><input v-model="quickCust.gst" class="pp-input uppercase" /></div>
           <div><label class="pp-label">Phone</label><input v-model="quickCust.phone" class="pp-input" /></div>

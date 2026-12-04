@@ -1,5 +1,5 @@
 import { isInvoiceActive } from '@/services/invoiceStatus'
-import { normalizePartyName } from '@/services/partyPaymentAllocation'
+import { normalizePartyName, parseAllocTag } from '@/services/partyPaymentAllocation'
 import type { Invoice, Purchase, Voucher } from '@/types/models'
 
 export type PaymentDirection = 'in' | 'out'
@@ -96,7 +96,6 @@ export function buildPaymentRegistry(opts: {
   const invoiceById = new Map(opts.invoices.map((i) => [i.id, i]))
   const purchaseById = new Map(opts.purchases.map((p) => [p.id, p]))
   const rows: PaymentRegistryRow[] = []
-  const billsWithVoucher = new Set<string>()
 
   for (const v of opts.vouchers) {
     if (v.is_deleted) continue
@@ -114,7 +113,6 @@ export function buildPaymentRegistry(opts: {
     if (billRef) {
       billId = billRef.billId
       billKind = billRef.billKind
-      billsWithVoucher.add(`${billKind}:${billId}`)
       if (billKind === 'invoice') {
         const inv = invoiceById.get(billId)
         partyName = inv?.party_name || ''
@@ -144,51 +142,35 @@ export function buildPaymentRegistry(opts: {
     })
   }
 
-  for (const inv of opts.invoices) {
-    if (!isInvoiceActive(inv) || (inv.amt_paid || 0) <= 0.01) continue
-    if (billsWithVoucher.has(`invoice:${inv.id}`)) continue
-    rows.push({
-      id: `b:invoice:${inv.id}`,
-      date: inv.last_payment_date || inv.date,
-      amount: round2(inv.amt_paid),
-      direction: 'in',
-      partyName: inv.party_name || '',
-      billNo: inv.bill_no,
-      billId: inv.id,
-      billKind: 'invoice',
-      voucherId: null,
-      voucherNo: '—',
-      narration: 'Paid on bill (no payment voucher)',
-      source: 'bill_only',
-      duplicateGroupId: null,
-      duplicateLabel: '',
-    })
-  }
-
-  for (const pur of opts.purchases) {
-    if (pur.is_deleted || (pur.amt_paid || 0) <= 0.01) continue
-    if (billsWithVoucher.has(`purchase:${pur.id}`)) continue
-    rows.push({
-      id: `b:purchase:${pur.id}`,
-      date: pur.last_payment_date || pur.received_date || pur.date,
-      amount: round2(pur.amt_paid),
-      direction: 'out',
-      partyName: pur.supplier_name || '',
-      billNo: pur.bill_no || pur.id.slice(0, 8),
-      billId: pur.id,
-      billKind: 'purchase',
-      voucherId: null,
-      voucherNo: '—',
-      narration: 'Paid on bill (no payment voucher)',
-      source: 'bill_only',
-      duplicateGroupId: null,
-      duplicateLabel: '',
-    })
-  }
-
   rows.sort((a, b) => b.date.localeCompare(a.date) || b.amount - a.amount)
   markDuplicateGroups(rows)
   return rows
+}
+
+export function orphanPaidBills(opts: {
+  invoices: Invoice[]
+  purchases: Purchase[]
+  vouchers: Voucher[]
+}): string[] {
+  const covered = new Set<string>()
+  for (const v of opts.vouchers) {
+    if (v.is_deleted || (v.type !== 'RECEIPT' && v.type !== 'PAYMENT')) continue
+    const primary = String(v.ref_id || '')
+    if (primary.endsWith('_PAY')) covered.add(primary.slice(0, -4))
+    for (const part of parseAllocTag(v.narration || '')) covered.add(part.id)
+  }
+  const warnings: string[] = []
+  for (const inv of opts.invoices) {
+    if (!isInvoiceActive(inv) || (inv.amt_paid || 0) <= 0.01) continue
+    if (covered.has(inv.id)) continue
+    warnings.push(`Invoice ${inv.bill_no}: ₹${round2(inv.amt_paid)} paid on the bill, no voucher`)
+  }
+  for (const pur of opts.purchases) {
+    if (pur.is_deleted || (pur.amt_paid || 0) <= 0.01) continue
+    if (covered.has(pur.id)) continue
+    warnings.push(`Purchase ${pur.bill_no || pur.id.slice(0, 8)}: ₹${round2(pur.amt_paid)} paid on the bill, no voucher`)
+  }
+  return warnings
 }
 
 export function paymentRegistryTotals(rows: PaymentRegistryRow[]) {

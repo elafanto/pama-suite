@@ -89,27 +89,29 @@ function clearSelection() {
 }
 
 async function removePaymentEntry(row: PaymentRegistryRow) {
-  let billCleared = false
+  const swallowOrphan = (err: unknown) => {
+    const msg = err instanceof Error ? err.message : String(err)
+    if (!row.voucherId || !/nahi mili|koi payment nahi/i.test(msg)) throw err
+  }
   if (row.billId && row.billKind === 'invoice') {
     try {
-      await invoiceStore.clearPayment(row.billId)
-      billCleared = true
+      await invoiceStore.clearPayment(row.billId, row.voucherId || undefined)
+      return
     } catch (err) {
-      if (!row.voucherId) throw err
+      swallowOrphan(err)
     }
   } else if (row.billId && row.billKind === 'purchase') {
     try {
-      await purchaseStore.clearPayment(row.billId)
-      billCleared = true
+      await purchaseStore.clearPayment(row.billId, row.voucherId || undefined)
+      return
     } catch (err) {
-      if (!row.voucherId) throw err
+      swallowOrphan(err)
     }
   }
 
-  // Always drop voucher if still present (orphan / clearPayment miss / bill missing).
   if (row.voucherId) {
     await accountingStore.deleteVoucherById(row.voucherId)
-  } else if (!billCleared) {
+  } else {
     throw new Error('Payment remove fail — bill/voucher nahi mila')
   }
 }

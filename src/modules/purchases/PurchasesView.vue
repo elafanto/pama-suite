@@ -87,6 +87,7 @@ const payApplyAdvance = ref(true)
 const payAllocMode = ref<PaymentAllocMode>('fifo')
 const payExcessAction = ref<PaymentExcessAction>('advance')
 const paySettleReason = ref<PaymentSettleReason>('settlement')
+const payAccount = ref<'bank' | 'cash'>('bank')
 
 // Confirm reel stock into Paper Reels (custom reel numbers)
 const showReelConfirmModal = ref(false)
@@ -1326,6 +1327,7 @@ function openPaymentModal(pur: Purchase) {
   payAllocMode.value = 'fifo'
   payExcessAction.value = 'advance'
   paySettleReason.value = 'settlement'
+  payAccount.value = 'bank'
   showPaymentModal.value = true
   void partyAdvanceStore.load()
 }
@@ -1382,8 +1384,8 @@ const payPreview = computed(() => {
 async function clearPurchasePayment(pur: Purchase) {
   if ((pur.amt_paid || 0) <= 0) return
   const ok = confirm(
-    `Purchase ${pur.bill_no} se ₹${n2(pur.amt_paid)} payment hata den?\n\n`
-    + 'Lump / bank payment ho to us payment voucher aur ALLOC wali linked bills bhi clear hongi — party ledger se payment hat jayega.',
+    `Purchase ${pur.bill_no} ki latest payment reverse karein?\n\n`
+    + 'Sirf us ek voucher ki amount bills se kategi. Baaki payments rahengi.',
   )
   if (!ok) return
   try {
@@ -1425,13 +1427,14 @@ async function submitPayment() {
     }
 
     if (remaining > 0.01) {
+      const account = payAccount.value === 'cash' ? 'Cash in Hand' : 'Bank Account (Primary)'
       await purchaseStore.recordPayment(
         payPurchaseId.value,
         remaining,
         payWriteOff.value,
         payNote.value,
         payDate.value,
-        undefined,
+        account,
         undefined,
         {
           mode: payAllocMode.value,
@@ -2716,6 +2719,13 @@ onMounted(async () => {
           <p class="text-slate-500">Vendor: <strong>{{ payPurchase.supplier_name }}</strong></p>
           <p class="text-slate-500">Outstanding: <strong class="text-danger">₹{{ n2(payPrimaryOutstanding) }}</strong></p>
           <p v-if="payOpenAdvance > 0.01" class="text-emerald-700 text-xs">Open vendor advance: <strong>₹{{ n2(payOpenAdvance) }}</strong></p>
+        </div>
+        <div>
+          <label class="pp-label">Paid from</label>
+          <select v-model="payAccount" class="pp-input">
+            <option value="bank">Bank Account (Primary)</option>
+            <option value="cash">Cash in Hand</option>
+          </select>
         </div>
         <div>
           <label class="pp-label">Date of Payment</label>

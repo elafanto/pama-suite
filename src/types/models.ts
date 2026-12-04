@@ -23,6 +23,8 @@ export interface Party extends BaseRecord {
   pin: string
   state: string               // GST state code, e.g. "05"
   is_consumer: boolean        // B2C (no GST)
+  /** firm gets M/S. individual is a person — no M/S. */
+  party_kind?: 'firm' | 'individual'
   // Bank details (for RTGS/NEFT payments) — lives on the party itself
   bank: string
   acno: string
@@ -168,6 +170,8 @@ export interface Invoice extends BaseRecord {
   pay_status: PayStatus
   /** Last recorded receipt / payment date (ledger Payment/Receipt row). */
   last_payment_date?: string
+  /** Sale voucher did not post. Edit and save again to retry. */
+  ledger_pending?: boolean
   notes: string
   /** When true, invoice lines reduce tracked inventory qty. Default off for new bills. */
   update_stock?: boolean

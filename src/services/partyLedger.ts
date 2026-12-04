@@ -68,6 +68,8 @@ export interface PartyLedgerTotals {
 export interface PartyLedgerResult {
   rows: PartyLedgerRow[]
   totals: PartyLedgerTotals
+  /** Bills marked paid in the bill, with no receipt/payment voucher. Not posted as credit. */
+  warnings: string[]
 }
 
 const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100
@@ -636,7 +638,11 @@ export function buildPartyLedger(
     }
   }
 
-  // ── Fallback: bill amt_paid with no payment voucher (legacy / advance-only) ──
+  const warnings: string[] = []
+  const warnUnvouchered = (label: string, billNo: string, paid: number) => {
+    warnings.push(`${label} ${billNo}: ₹${paid.toLocaleString('en-IN')} paid on the bill, but no payment voucher. Use Repair Payments.`)
+  }
+
   if (filters.mode === 'customer' || filters.mode === 'both') {
     for (const inv of invoices) {
       if (inv.firm_id !== filters.firmId || !isInvoiceActive(inv) || isCustomerCreditDoc(inv)) continue
@@ -645,56 +651,7 @@ export function buildPartyLedger(
       const paid = round2(inv.amt_paid)
       if (paid <= 0.01) continue
       if (billsCoveredByVoucher.has(`customer:${inv.id}`)) continue
-
-      const amount = round2(inv.grand_total)
-      const paymentDate = resolvePaymentLedgerDate(inv.id, inv.date, inv.last_payment_date, vouchers)
-      const writeOffMatch = (inv.notes || '').match(/\[Write-off:\s*₹?([\d,.]+)/i)
-      const writeOff = writeOffMatch ? round2(Number(String(writeOffMatch[1]).replace(/,/g, '')) || 0) : 0
-      // Without voucher: show recorded paid (incl. overpayment). Write-off cash = bill − write-off.
-      const cash = writeOff > 0.01
-        ? round2(Math.max(0, Math.min(paid, amount) - writeOff))
-        : paid
-
-      if (cash > 0.01) {
-        entries.push({
-          id: `${inv.id}:paid`,
-          docId: inv.id,
-          docType: 'invoice',
-          mode: 'customer',
-          date: paymentDate,
-          refNo: inv.bill_no,
-          type: 'Receipt',
-          partyId: inv.party_id,
-          partyName: inv.party_name || 'Unknown',
-          narration: `Received ₹${cash.toLocaleString('en-IN')} against ${inv.bill_no} (no payment voucher)`,
-          debit: 0,
-          credit: cash,
-          amount: cash,
-          paid: cash,
-          outstanding: round2(Math.max(0, amount - Math.min(paid, amount))),
-          payStatus: inv.pay_status,
-        })
-      }
-      if (writeOff > 0.01) {
-        entries.push({
-          id: `${inv.id}:writeoff`,
-          docId: inv.id,
-          docType: 'invoice',
-          mode: 'customer',
-          date: paymentDate,
-          refNo: inv.bill_no,
-          type: 'Write-off',
-          partyId: inv.party_id,
-          partyName: inv.party_name || 'Unknown',
-          narration: `Settlement / write-off ₹${writeOff.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-          debit: 0,
-          credit: writeOff,
-          amount: writeOff,
-          paid: writeOff,
-          outstanding: 0,
-          payStatus: 'PAID',
-        })
-      }
+      warnUnvouchered('Invoice', inv.bill_no, paid)
     }
   }
 
@@ -705,57 +662,7 @@ export function buildPartyLedger(
       const paid = round2(pur.amt_paid)
       if (paid <= 0.01) continue
       if (billsCoveredByVoucher.has(`vendor:${pur.id}`)) continue
-
-      const amount = round2(pur.grand_total)
-      const billDate = pur.received_date || pur.date
-      const paymentDate = resolvePaymentLedgerDate(pur.id, billDate, pur.last_payment_date, vouchers)
-      const writeOffMatch = (pur.notes || '').match(/\[Write-off:\s*₹?([\d,.]+)/i)
-      const writeOff = writeOffMatch ? round2(Number(String(writeOffMatch[1]).replace(/,/g, '')) || 0) : 0
-      const cash = writeOff > 0.01
-        ? round2(Math.max(0, Math.min(paid, amount) - writeOff))
-        : paid
-      const refNo = pur.bill_no || pur.id.slice(0, 8)
-
-      if (cash > 0.01) {
-        entries.push({
-          id: `${pur.id}:paid`,
-          docId: pur.id,
-          docType: 'purchase',
-          mode: 'vendor',
-          date: paymentDate,
-          refNo,
-          type: 'Payment',
-          partyId: pur.supplier_id,
-          partyName: pur.supplier_name || 'Unknown',
-          narration: `Paid ₹${cash.toLocaleString('en-IN')} against ${refNo} (no payment voucher)`,
-          debit: cash,
-          credit: 0,
-          amount: cash,
-          paid: cash,
-          outstanding: round2(Math.max(0, amount - Math.min(paid, amount))),
-          payStatus: pur.pay_status,
-        })
-      }
-      if (writeOff > 0.01) {
-        entries.push({
-          id: `${pur.id}:writeoff`,
-          docId: pur.id,
-          docType: 'purchase',
-          mode: 'vendor',
-          date: paymentDate,
-          refNo,
-          type: 'Write-off',
-          partyId: pur.supplier_id,
-          partyName: pur.supplier_name || 'Unknown',
-          narration: `Settlement / write-off ₹${writeOff.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-          debit: writeOff,
-          credit: 0,
-          amount: writeOff,
-          paid: writeOff,
-          outstanding: 0,
-          payStatus: 'PAID',
-        })
-      }
+      warnUnvouchered('Purchase', pur.bill_no || pur.id.slice(0, 8), paid)
     }
   }
 
@@ -838,7 +745,7 @@ export function buildPartyLedger(
     totals.outstanding = round2(enriched.reduce((sum, row) => sum + (row.id.endsWith(':bill') ? row.outstanding : 0), 0))
   }
 
-  return { rows, totals }
+  return { rows, totals, warnings }
 }
 
 export function partyLedgerOptions(

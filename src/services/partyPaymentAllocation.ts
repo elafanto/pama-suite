@@ -6,7 +6,18 @@ const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100
 /** M/S, M/s, M.S. or Messrs at the start of a party name. */
 const MS_PREFIX = /^(?:m\s*\/\s*s\.?|m\.\s*s\.?|messrs\.?)\s+/i
 
-/** Canonical party name. Idempotent — "KANHA" and "M/s KANHA" both become "M/S KANHA". */
+/** Name without an M/S prefix. */
+export function stripMsPrefix(name: string | null | undefined): string {
+  return String(name || '').trim().replace(/\s+/g, ' ').replace(MS_PREFIX, '').trim()
+}
+
+/** Canonical party name. Firms get M/S. Individuals stay plain. */
+export function partyDisplayName(name: string | null | undefined, kind?: 'firm' | 'individual' | null): string {
+  if (kind === 'individual') return stripMsPrefix(name)
+  return withMsPrefix(name)
+}
+
+/** Canonical firm name. Idempotent — "KANHA" and "M/s KANHA" both become "M/S KANHA". */
 export function withMsPrefix(name: string | null | undefined): string {
   const raw = String(name || '').trim().replace(/\s+/g, ' ')
   if (!raw) return ''

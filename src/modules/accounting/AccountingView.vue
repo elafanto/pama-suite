@@ -10,6 +10,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { cashBookFromVouchers, customerReceivableSummary } from '@/services/reports'
 import { isInvoiceActive } from '@/services/invoiceStatus'
 import { buildPartyLedger, partyLedgerOptions, type PartyLedgerMode, type PartyLedgerPartyOption } from '@/services/partyLedger'
+import { orphanPaidBills } from '@/services/paymentRegistry'
 import { scanVoucherImage, fileToBase64, type VoucherScanResult } from '@/services/aiScanner'
 import {
   attachDocumentFromFile,
@@ -451,7 +452,7 @@ const partyLedgerResult = computed(() => buildPartyLedger(invoiceStore.list, pur
 }, accountingStore.vouchers, partyAdvanceStore.list))
 
 function exportPartyLedgerCsv() {
-  const headers = ['Date', 'Ref No', 'Mode', 'Party', 'Type', 'Narration', 'Debit', 'Credit', 'Balance', 'Outstanding', 'Status']
+  const headers = ['Date', 'Ref No', 'Mode', 'Party', 'Type', 'Narration', 'Debit', 'Credit', 'Balance', 'Outstanding then', 'Status']
   const rows = partyLedgerResult.value.rows.map((row) => [
     row.date,
     row.refNo,
@@ -476,6 +477,31 @@ function exportPartyLedgerCsv() {
 
 function printPartyLedger() {
   window.print()
+}
+
+function sharePartyLedgerWhatsApp() {
+  const party = selectedPartyLedgerOption.value?.name || 'Party'
+  const lines = [
+    `${party} statement`,
+    `Outstanding now: ₹${n2(partyLedgerResult.value.totals.outstanding)}`,
+    '',
+    ...partyLedgerResult.value.rows.slice(0, 40).map((row) => (
+      `${row.date} ${row.refNo} ${row.type} Dr ${n2(row.debit)} Cr ${n2(row.credit)} Bal ${row.balance == null ? '—' : n2(row.balance)}`
+    )),
+  ]
+  window.open(`https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`, '_blank')
+}
+
+function warnOrphanPayments() {
+  const warnings = orphanPaidBills({
+    invoices: invoiceStore.list,
+    purchases: purchaseStore.list,
+    vouchers: accountingStore.vouchers,
+  })
+  if (!warnings.length) return
+  if (sessionStorage.getItem('pama-orphan-payment-alert')) return
+  sessionStorage.setItem('pama-orphan-payment-alert', '1')
+  alert(`${warnings.length} bill(s) have amount paid but no voucher.\n\nRepair Payments se voucher banao.\n\n${warnings.slice(0, 8).join('\n')}`)
 }
 
 // Voucher logs filtered computed
@@ -566,6 +592,7 @@ onMounted(async () => {
     partyAdvanceStore.load(),
   ])
   await loadVoucherDocFlags()
+  warnOrphanPayments()
 })
 
 watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
@@ -647,7 +674,7 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
               {{ repairing ? 'Repairing…' : 'Repair Payments' }}
             </button>
             <button class="pp-btn pp-btn-ghost !py-1.5" :disabled="rebuilding || repairing" @click="doRebuildLedger">
-              {{ rebuilding ? 'Rebuilding…' : '🔧 Rebuild Ledger' }}
+              {{ rebuilding ? 'Rebuilding…' : 'Rebuild sale/purchase only' }}
             </button>
           </div>
         </div>
@@ -880,10 +907,18 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
             <button class="pp-btn pp-btn-ghost !py-1.5 text-xs" @click="exportPartyLedgerCsv" :disabled="partyLedgerResult.rows.length === 0">
               Export CSV
             </button>
+            <button class="pp-btn pp-btn-ghost !py-1.5 text-xs" @click="sharePartyLedgerWhatsApp" :disabled="partyLedgerResult.rows.length === 0">
+              WhatsApp
+            </button>
             <button class="pp-btn pp-btn-primary !py-1.5 text-xs" @click="printPartyLedger" :disabled="partyLedgerResult.rows.length === 0">
               Print
             </button>
           </div>
+        </div>
+
+        <div v-if="partyLedgerResult.warnings.length" class="rounded border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 space-y-1">
+          <p class="font-bold">Paid on bill, voucher missing — yeh credit nahi hai</p>
+          <p v-for="warning in partyLedgerResult.warnings.slice(0, 8)" :key="warning">{{ warning }}</p>
         </div>
 
         <div class="grid grid-cols-1 gap-3 md:grid-cols-4">
@@ -968,7 +1003,7 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
               <div class="font-bold text-slate-800">{{ moneyOrDash(partyLedgerResult.totals.balance) }}</div>
             </div>
             <div class="rounded-lg bg-rose-50 px-3 py-2">
-              <div class="text-slate-500">Outstanding</div>
+              <div class="text-slate-500">Outstanding now</div>
               <div class="font-bold text-rose-700">₹{{ n2(partyLedgerResult.totals.outstanding) }}</div>
             </div>
           </div>
@@ -986,7 +1021,7 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
                 <th class="p-3 text-right">Debit</th>
                 <th class="p-3 text-right">Credit</th>
                 <th class="p-3 text-right">Balance</th>
-                <th class="p-3 text-right">Outstanding</th>
+                <th class="p-3 text-right">Outstanding then</th>
                 <th class="p-3 text-center">Status</th>
               </tr>
             </thead>

@@ -12,6 +12,7 @@ import {
   allocationAppliedTotal,
   buildAllocTag,
   formatAllocBreakdown,
+  parseAllocTag,
   payStatusFromPaidPurchase,
   settleReasonLabel,
   withMsPrefix,
@@ -22,6 +23,7 @@ import {
 import { usePartyAdvanceStore } from '@/stores/partyAdvances'
 import { findCoveringPayVouchers, planPurchasePaymentClear } from '@/services/paymentReversal'
 import { resolvePaymentClearAction } from '@/services/paymentClear'
+import { isSalesMonthLocked, salesMonthLockMessage, salesPeriodFromDate } from '@/services/salesMonthLock'
 import { movePurchaseBillsToFirm, type MovePurchaseBillsResult } from '@/services/purchaseCorrection'
 import {
   assertPurchaseReelsHaveNoConsumptionHistory,
@@ -53,6 +55,15 @@ export interface RecordPurchasePaymentOpts {
 
 const repo = createRepo<Purchase>(db.purchases)
 const money = (n: number) => Math.round((Number(n) || 0) * 100) / 100
+
+async function assertBooksMonthWritable(firmId: string, ...dates: Array<string | undefined | null>) {
+  const firm = await db.firms.get(firmId)
+  for (const d of dates) {
+    if (isSalesMonthLocked(firm, d)) {
+      throw new Error(salesMonthLockMessage(salesPeriodFromDate(d) || String(d || '')))
+    }
+  }
+}
 
 async function hasCoveringPayVoucher(billId: string, firmId: string) {
   const vouchers = await db.vouchers
@@ -241,6 +252,7 @@ export const usePurchaseStore = defineStore('purchases', () => {
     const paymentAmount = money(Math.max(0, amount))
     if (paymentAmount <= 0) return
     const payDate = date || new Date().toISOString().slice(0, 10)
+    await assertBooksMonthWritable(existing.firm_id, payDate)
     const mode = opts.mode ?? (onlyBillIds?.length ? 'primary_then_fifo' : 'fifo')
     const excessAction: PaymentExcessAction = opts.excessAction ?? 'advance'
     const settleReason: PaymentSettleReason = opts.settleReason ?? 'round_off'
@@ -333,7 +345,7 @@ export const usePurchaseStore = defineStore('purchases', () => {
         direction: 'out',
         date: payDate,
         amount: excess,
-        mode: 'bank',
+        mode: /cash/i.test(paymentAccountName || '') && !/bank/i.test(paymentAccountName || '') ? 'cash' : 'bank',
         narration: `Excess from payment on ${existing.bill_no}${note ? ` — ${note}` : ''}`,
       })
     }
@@ -341,7 +353,7 @@ export const usePurchaseStore = defineStore('purchases', () => {
     await load()
   }
 
-  async function clearPayment(id: string) {
+  async function clearPayment(id: string, voucherId?: string) {
     const existing = await repo.get(id)
     if (!existing || existing.is_deleted) {
       throw new Error('Purchase nahi mili — payment clear fail')
@@ -360,32 +372,53 @@ export const usePurchaseStore = defineStore('purchases', () => {
       throw new Error(`Purchase ${existing.bill_no} par koi payment nahi hai.`)
     }
 
+    const covering = firmVouchers
+      .filter((v) => plan.voucherIds.includes(v.id))
+      .sort((a, b) => b.date.localeCompare(a.date) || (b.updated_at || '').localeCompare(a.updated_at || ''))
+    const target = voucherId ? covering.find((v) => v.id === voucherId) : covering[0]
     const accounting = useAccountingStore()
-    for (const refId of plan.voucherRefIds) {
-      await accounting.reverseLedgerByRef(refId)
-    }
-    for (const voucherId of plan.voucherIds) {
-      const still = await db.vouchers.get(voucherId)
-      if (still && !still.is_deleted) await accounting.deleteVoucherById(voucherId)
+    const stamp = new Date().toISOString().slice(0, 10)
+
+    if (voucherId && !target) {
+      throw new Error('Voucher nahi mili — payment clear fail')
     }
 
-    if (action === 'voucher_only') {
-      await logActivity(existing.firm_id, 'update', 'purchase', id, `Orphan payment voucher removed for ${existing.bill_no}`)
+    if (!target) {
+      await repo.update(id, {
+        amt_paid: 0,
+        pay_status: payStatusFromPaidPurchase(existing.grand_total, 0),
+        last_payment_date: undefined,
+        notes: `${existing.notes || ''} [Payment reversed ${stamp}]`.trim(),
+      })
+      await logActivity(existing.firm_id, 'update', 'purchase', id, `Bill payment cleared without voucher on ${existing.bill_no}`)
       await load()
       return
     }
 
-    const stamp = new Date().toISOString().slice(0, 10)
-    const targetIds = plan.billIds
+    await assertBooksMonthWritable(existing.firm_id, target.date)
+    await accounting.deleteVoucherById(target.id)
 
-    for (const billId of targetIds) {
-      const pur = firmPurchases.find((row) => row.id === billId)
-      if (!pur || pur.is_deleted || money(pur.amt_paid || 0) <= 0) continue
-      await repo.update(billId, {
-        amt_paid: 0,
-        pay_status: payStatusFromPaidPurchase(pur.grand_total, 0),
-        last_payment_date: undefined,
-        notes: `${pur.notes || ''} [Payment reversed ${stamp}]`.trim(),
+    const parts = parseAllocTag(target.narration || '')
+    const reductions = parts.length
+      ? parts
+      : [{
+          id: existing.id,
+          amount: money((target.entries || []).reduce((sum, entry) => {
+            const bank = /bank|cash/i.test(entry.accountName || '') ? (entry.credit || 0) : 0
+            const writeOff = /round\s*off/i.test(entry.accountName || '') ? (entry.credit || 0) : 0
+            return sum + bank + writeOff
+          }, 0)),
+        }]
+
+    for (const part of reductions) {
+      const pur = firmPurchases.find((row) => row.id === part.id)
+      if (!pur) continue
+      const nextPaid = money(Math.max(0, (pur.amt_paid || 0) - part.amount))
+      await repo.update(pur.id, {
+        amt_paid: nextPaid,
+        pay_status: payStatusFromPaidPurchase(pur.grand_total, nextPaid),
+        last_payment_date: nextPaid <= 0.01 ? undefined : pur.last_payment_date,
+        notes: `${pur.notes || ''} [Payment reversed ${stamp} ₹${part.amount.toFixed(2)}]`.trim(),
       })
     }
 
@@ -394,7 +427,7 @@ export const usePurchaseStore = defineStore('purchases', () => {
       'update',
       'purchase',
       id,
-      `Payment reversed on ${existing.bill_no}${targetIds.length > 1 ? ` (+${targetIds.length - 1} linked bills)` : ''}`,
+      `One payment reversed on ${existing.bill_no}${reductions.length > 1 ? ` (${reductions.length} bills)` : ''}`,
     )
     await load()
   }

@@ -276,7 +276,7 @@ describe('party ledger payment date', () => {
     expect(resolvePaymentLedgerDate('inv1', '2026-07-01', '', vouchers)).toBe('2026-08-20')
   })
 
-  it('shows receipt row on payment date in ledger', () => {
+  it('does not invent a receipt row from amt_paid when no voucher exists', () => {
     const invoices = [{
       id: 'inv-1',
       firm_id: 'firm-1',
@@ -301,9 +301,9 @@ describe('party ledger payment date', () => {
       to: '2026-08-31',
     })
 
-    const paid = result.rows.find((r) => r.id === 'inv-1:paid')
-    expect(paid?.date).toBe('2026-08-10')
+    expect(result.rows.find((r) => r.id === 'inv-1:paid')).toBeUndefined()
     const bill = result.rows.find((r) => r.id === 'inv-1:bill')
     expect(bill?.date).toBe('2026-07-01')
+    expect(result.warnings.some((w) => w.includes('INV-1'))).toBe(true)
   })
 })

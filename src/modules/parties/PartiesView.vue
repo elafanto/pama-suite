@@ -31,7 +31,7 @@ type UpperPartyField = 'name' | 'acname' | 'acno' | 'bank' | 'ifsc'
 
 const blank = (): NewParty => ({
   name: '', roles: ['customer'], gst: '', phone: '', email: '', addr: '',
-  city: '', pin: '', state: '', is_consumer: false,
+  city: '', pin: '', state: '', is_consumer: false, party_kind: 'firm',
   bank: '', acno: '', ifsc: '', acname: '',
   payment_days: null,
 })
@@ -133,6 +133,7 @@ function openEdit(p: Party) {
   Object.assign(form, {
     name: p.name, roles: [...p.roles], gst: p.gst, phone: p.phone, email: p.email,
     addr: p.addr, city: p.city, pin: p.pin, state: p.state, is_consumer: p.is_consumer,
+    party_kind: p.party_kind === 'individual' ? 'individual' : 'firm',
     bank: p.bank, acno: p.acno, ifsc: p.ifsc, acname: p.acname,
     payment_days: p.payment_days == null ? null : Number(p.payment_days),
   })
@@ -322,6 +323,14 @@ onMounted(store.load)
             placeholder="M/s ABC Traders"
             @input="onUpperInput('name', $event)"
           />
+          <p class="text-[11px] text-slate-500 mt-1">Firm pe M/S lagta hai. Individual pe naam plain rehta hai.</p>
+        </div>
+        <div>
+          <label class="pp-label">Customer type</label>
+          <select v-model="form.party_kind" class="pp-input">
+            <option value="firm">Firm (M/S)</option>
+            <option value="individual">Individual (no M/S)</option>
+          </select>
         </div>
         <div>
           <label class="pp-label">Roles</label>

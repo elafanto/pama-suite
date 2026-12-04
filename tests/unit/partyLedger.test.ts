@@ -71,7 +71,7 @@ describe('party ledger lump sum allocation', () => {
     invoice({ id: 'inv-21', bill_no: 'INV-0021', date: '2026-07-22', grand_total: 50190 }),
   ]
 
-  it('allocates lump sum receipt across party invoices FIFO in display', () => {
+  it('does not invent a lump-sum credit when amt_paid has no voucher', () => {
     const result = buildPartyLedger(invoices, [], {
       firmId,
       mode: 'both',
@@ -81,15 +81,16 @@ describe('party ledger lump sum allocation', () => {
     })
 
     expect(result.totals.debit).toBe(230633)
-    expect(result.totals.credit).toBe(100000)
-    expect(result.totals.balance).toBe(130633)
-    expect(result.totals.outstanding).toBe(130633)
+    expect(result.totals.credit).toBe(0)
+    expect(result.totals.balance).toBe(230633)
+    expect(result.totals.outstanding).toBe(230633)
+    expect(result.rows.filter((row) => row.id.endsWith(':paid'))).toHaveLength(0)
+    expect(result.warnings.some((w) => w.includes('INV-0018'))).toBe(true)
 
     const inv19Bill = result.rows.find((row) => row.id === 'inv-19:bill')
     const inv21Bill = result.rows.find((row) => row.id === 'inv-21:bill')
-    expect(inv19Bill?.outstanding).toBe(80443)
+    expect(inv19Bill?.outstanding).toBe(142800)
     expect(inv21Bill?.outstanding).toBe(50190)
-    expect(inv19Bill?.payStatus).toBe('PARTIAL')
   })
 
   it('splits future lump sum payments across open invoices', () => {
@@ -149,10 +150,9 @@ describe('party ledger lump sum allocation', () => {
       to: '2026-08-31',
     })
 
-    expect(aug.totals.outstanding).toBe(130633)
-    expect(aug.rows).toHaveLength(1)
-    expect(aug.rows[0].id.endsWith(':paid')).toBe(true)
-    expect(aug.rows[0].credit).toBe(100000)
+    // No receipt voucher: do not invent a credit in August.
+    expect(aug.rows).toHaveLength(0)
+    expect(aug.warnings.some((w) => w.includes('INV-0018'))).toBe(true)
   })
 
   it('does not double-count lump sum — one receipt for voucher cash on payment date', () => {
@@ -303,11 +303,11 @@ describe('party ledger open advances vs outstanding', () => {
       partyId,
     }, [], advances)
 
-    // Credits: applied 4000 (fallback paid) + open advance 1000 = 5000 → outstanding 5000
-    // Bill row shows outstanding after the earlier advance, before the later receipt.
-    expect(result.totals.balance).toBe(5000)
-    expect(result.totals.outstanding).toBe(5000)
+    // No voucher for the ₹4000: it is a warning, not a credit. Only the open advance reduces the bill.
+    expect(result.totals.balance).toBe(9000)
+    expect(result.totals.outstanding).toBe(9000)
     expect(result.rows.find((r) => r.id === 'inv-2:bill')?.outstanding).toBe(9000)
+    expect(result.warnings.some((w) => w.includes('INV-0002'))).toBe(true)
   })
 
   it('shows zero outstanding when open advance exceeds bills', () => {

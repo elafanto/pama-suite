@@ -6,7 +6,7 @@ import { useFirmStore } from './firm'
 import { logActivity } from '@/services/activityLog'
 import { formatGstin } from '@/services/gst'
 import { notifyLocalDirty } from '@/services/localDirty'
-import { normalizePartyName, withMsPrefix } from '@/services/partyPaymentAllocation'
+import { normalizePartyName, partyDisplayName, withMsPrefix } from '@/services/partyPaymentAllocation'
 import { mergeParties, previewPartyMerge, type PartyMergeFieldPicks } from '@/services/partyMerge'
 import { nowISO } from '@/data/util'
 import type { Party, PartyRole } from '@/types/models'
@@ -30,6 +30,14 @@ async function applyMsPrefix(firmId: string) {
 
   const parties = await db.parties.where('firm_id').equals(firmId).toArray()
   for (const party of parties) {
+    if (party.party_kind === 'individual') {
+      const next = partyDisplayName(party.name, 'individual')
+      const current = String(party.name || '').trim().replace(/\s+/g, ' ')
+      if (!next || next === current) continue
+      await stamp(db.parties, { ...party, name: next })
+      changed += 1
+      continue
+    }
     if (!nameNeedsMs(party.name)) continue
     await stamp(db.parties, { ...party, name: withMsPrefix(party.name) })
     changed += 1
@@ -37,9 +45,12 @@ async function applyMsPrefix(firmId: string) {
 
   const invoices = await db.invoices.where('firm_id').equals(firmId).toArray()
   for (const inv of invoices) {
-    const partyName = nameNeedsMs(inv.party_name) ? withMsPrefix(inv.party_name) : inv.party_name
+    const party = (inv.party_id && parties.find((p) => p.id === inv.party_id))
+      || parties.find((p) => normalizePartyName(p.name) === normalizePartyName(inv.party_name))
+    const kind = party?.party_kind === 'individual' ? 'individual' : 'firm'
+    const partyName = partyDisplayName(inv.party_name, kind)
     const snap = inv.party_snapshot
-    const snapName = snap && nameNeedsMs(snap.name) ? withMsPrefix(snap.name) : snap?.name
+    const snapName = snap?.name ? partyDisplayName(snap.name, kind) : snap?.name
     const snapChanged = !!snap && snapName !== snap.name
     if (partyName === inv.party_name && !snapChanged) continue
     await stamp(db.invoices, {
@@ -52,8 +63,11 @@ async function applyMsPrefix(firmId: string) {
 
   const purchases = await db.purchases.where('firm_id').equals(firmId).toArray()
   for (const pur of purchases) {
-    if (!nameNeedsMs(pur.supplier_name)) continue
-    await stamp(db.purchases, { ...pur, supplier_name: withMsPrefix(pur.supplier_name) })
+    const party = (pur.supplier_id && parties.find((p) => p.id === pur.supplier_id))
+      || parties.find((p) => normalizePartyName(p.name) === normalizePartyName(pur.supplier_name))
+    const next = partyDisplayName(pur.supplier_name, party?.party_kind === 'individual' ? 'individual' : 'firm')
+    if (!next || next === pur.supplier_name) continue
+    await stamp(db.purchases, { ...pur, supplier_name: next })
     changed += 1
   }
 
@@ -109,6 +123,33 @@ async function applyMsPrefix(firmId: string) {
   if (changed) notifyLocalDirty()
 }
 
+async function rewriteLinkedNames(beforeName: string, party: Party) {
+  const keys = new Set(
+    [normalizePartyName(beforeName), normalizePartyName(party.name)].filter(Boolean),
+  )
+  const invoices = await db.invoices.where('firm_id').equals(party.firm_id).toArray()
+  for (const inv of invoices) {
+    if (inv.party_id && inv.party_id !== party.id) continue
+    const linked = inv.party_id === party.id || keys.has(normalizePartyName(inv.party_name))
+    if (!linked) continue
+    const snap = inv.party_snapshot
+    const nextSnap = snap && snap.name !== party.name ? { ...snap, name: party.name } : snap
+    if (inv.party_name === party.name && nextSnap === snap) continue
+    await stamp(db.invoices, {
+      ...inv,
+      party_name: party.name,
+      party_snapshot: nextSnap,
+    })
+  }
+  const purchases = await db.purchases.where('firm_id').equals(party.firm_id).toArray()
+  for (const pur of purchases) {
+    if (pur.supplier_id && pur.supplier_id !== party.id) continue
+    const linked = pur.supplier_id === party.id || keys.has(normalizePartyName(pur.supplier_name))
+    if (!linked || pur.supplier_name === party.name) continue
+    await stamp(db.purchases, { ...pur, supplier_name: party.name })
+  }
+}
+
 export type NewParty = Omit<Party, 'id' | 'firm_id' | 'created_at' | 'updated_at' | 'is_deleted' | '_dirty'>
 
 export const usePartyStore = defineStore('parties', () => {
@@ -138,7 +179,7 @@ export const usePartyStore = defineStore('parties', () => {
     const firm = useFirmStore()
     const rec = await repo.create({
       ...data,
-      name: withMsPrefix(data.name),
+      name: partyDisplayName(data.name, data.party_kind),
       gst: formatGstin(data.gst),
       firm_id: firm.activeFirmId,
     } as any)
@@ -148,10 +189,18 @@ export const usePartyStore = defineStore('parties', () => {
   }
 
   async function update(id: string, patch: Partial<Party>) {
+    const existing = await repo.get(id)
     const normalized: Partial<Party> = { ...patch }
     if (normalized.gst !== undefined) normalized.gst = formatGstin(normalized.gst)
-    if (typeof normalized.name === 'string') normalized.name = withMsPrefix(normalized.name)
+    if (typeof normalized.name === 'string' || normalized.party_kind) {
+      const kind = normalized.party_kind ?? existing?.party_kind
+      const rawName = typeof normalized.name === 'string' ? normalized.name : existing?.name
+      normalized.name = partyDisplayName(rawName, kind)
+    }
     const rec = await repo.update(id, normalized)
+    if (rec && existing && (existing.name !== rec.name || existing.party_kind !== rec.party_kind)) {
+      await rewriteLinkedNames(existing.name, rec)
+    }
     if (rec) await logActivity(rec.firm_id, 'update', 'party', rec.id, `Party ${rec.name} updated`)
     await load()
   }
@@ -193,7 +242,7 @@ export const usePartyStore = defineStore('parties', () => {
       return match
     }
     return add({
-      name: withMsPrefix(name), roles: [role], gst, phone: '', email: '', addr: '',
+      name: partyDisplayName(name, extra.party_kind), roles: [role], gst, phone: '', email: '', addr: '',
       city: '', pin: '', state: gst.slice(0, 2), is_consumer: false,
       bank: '', acno: '', ifsc: '', acname: '', ...extra,
     })

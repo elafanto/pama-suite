@@ -21,9 +21,11 @@ import {
   allocationAppliedTotal,
   buildAllocTag,
   formatAllocBreakdown,
+  parseAllocTag,
   payStatusFromPaid,
   settleReasonLabel,
-  withMsPrefix,
+  normalizePartyName,
+  partyDisplayName,
   type PaymentAllocMode,
   type PaymentExcessAction,
   type PaymentSettleReason,
@@ -38,12 +40,36 @@ export interface RecordInvoicePaymentOpts {
   mode?: PaymentAllocMode
   excessAction?: PaymentExcessAction
   settleReason?: PaymentSettleReason
+  paymentAccount?: string
+  utr?: string
 }
 
 const repo = createRepo<Invoice>(db.invoices)
 const plain = <X>(o: X): X => JSON.parse(JSON.stringify(o))
 let addQueue = Promise.resolve()
 const money = (n: number) => Math.round((Number(n) || 0) * 100) / 100
+
+async function canonicalPartyLabel(
+  firmId: string,
+  partyId: string | null | undefined,
+  name: string,
+): Promise<{ name: string; kind: 'firm' | 'individual' }> {
+  let kind: 'firm' | 'individual' | undefined
+  if (partyId) {
+    const party = await db.parties.get(partyId)
+    if (party && !party.is_deleted) kind = party.party_kind
+  }
+  if (!kind) {
+    const key = normalizePartyName(name)
+    if (key) {
+      const parties = await db.parties.where('firm_id').equals(firmId).toArray()
+      const match = parties.find((p) => !p.is_deleted && normalizePartyName(p.name) === key)
+      kind = match?.party_kind
+    }
+  }
+  const resolved = kind === 'individual' ? 'individual' : 'firm'
+  return { name: partyDisplayName(name, resolved), kind: resolved }
+}
 
 async function assertSalesMonthWritable(firmId: string, ...dates: Array<string | undefined | null>) {
   const firm = await db.firms.get(firmId)
@@ -122,6 +148,7 @@ export const useInvoiceStore = defineStore('invoices', () => {
 
     if (!firmId) throw new Error('Active firm required')
     await assertSalesMonthWritable(firmId, data.date)
+    const partyLabel = await canonicalPartyLabel(firmId, data.party_id, data.party_name)
 
     let rec!: Invoice
     await db.transaction('rw', db.firms, db.invoices, async () => {
@@ -172,9 +199,14 @@ export const useInvoiceStore = defineStore('invoices', () => {
       const now = nowISO()
       const named = {
         ...payload,
-        party_name: withMsPrefix(payload.party_name),
-        party_snapshot: payload.party_snapshot?.name
-          ? { ...payload.party_snapshot, name: withMsPrefix(payload.party_snapshot.name) }
+        party_name: partyLabel.name,
+        party_snapshot: payload.party_snapshot
+          ? {
+              ...payload.party_snapshot,
+              name: payload.party_snapshot.name
+                ? partyDisplayName(payload.party_snapshot.name, partyLabel.kind)
+                : payload.party_snapshot.name,
+            }
           : payload.party_snapshot,
       }
       rec = plain({
@@ -194,9 +226,11 @@ export const useInvoiceStore = defineStore('invoices', () => {
     try {
       await accounting.load()
       await accounting.postSaleToLedger(rec)
-      await syncReceiptVoucher(rec)
+      await repo.update(rec.id, { ledger_pending: false })
     } catch (e) {
-      console.warn('Ledger posting skipped:', e)
+      await repo.update(rec.id, { ledger_pending: true })
+      const message = e instanceof Error ? e.message : 'Sale voucher post nahi hua'
+      throw new Error(`${message}. Bill save ho gaya, lekin ledger pending hai. Dubara save karke voucher banao.`)
     }
     await recordInvoiceMovements(rec)
     await logActivity(firmId, 'create', 'invoice', rec.id, `Invoice ${rec.bill_no} created`)
@@ -218,18 +252,43 @@ export const useInvoiceStore = defineStore('invoices', () => {
       throw new Error(`Invoice ${existing.bill_no} cancelled hai — pehle Un-cancel karo.`)
     }
     await assertSalesMonthWritable(existing.firm_id, existing.date, patch.date)
+    if (patch.bill_no && patch.bill_no.trim().toUpperCase() !== existing.bill_no.trim().toUpperCase()) {
+      const firmInvoices = await db.invoices.where('firm_id').equals(existing.firm_id).toArray()
+      const dup = firmInvoices.some((bill) => (
+        bill.id !== id
+        && !bill.is_deleted
+        && bill.bill_no.trim().toUpperCase() === patch.bill_no!.trim().toUpperCase()
+      ))
+      if (dup) throw new Error(`Invoice number ${patch.bill_no} already exists`)
+    }
     const namedPatch: Partial<Invoice> = { ...patch }
-    if (typeof namedPatch.party_name === 'string') namedPatch.party_name = withMsPrefix(namedPatch.party_name)
-    if (namedPatch.party_snapshot?.name) {
-      namedPatch.party_snapshot = {
-        ...namedPatch.party_snapshot,
-        name: withMsPrefix(namedPatch.party_snapshot.name),
+    if (typeof namedPatch.party_name === 'string') {
+      const label = await canonicalPartyLabel(
+        existing.firm_id,
+        namedPatch.party_id ?? existing.party_id,
+        namedPatch.party_name,
+      )
+      namedPatch.party_name = label.name
+      if (namedPatch.party_snapshot) {
+        namedPatch.party_snapshot = {
+          ...namedPatch.party_snapshot,
+          name: namedPatch.party_snapshot.name
+            ? partyDisplayName(namedPatch.party_snapshot.name, label.kind)
+            : namedPatch.party_snapshot.name,
+        }
       }
     }
     const rec = await repo.update(id, namedPatch)
     if (rec) {
       const accounting = useAccountingStore()
-      await accounting.postSaleToLedger(rec)
+      try {
+        await accounting.postSaleToLedger(rec)
+        await repo.update(id, { ledger_pending: false })
+      } catch (e) {
+        await repo.update(id, { ledger_pending: true })
+        const message = e instanceof Error ? e.message : 'Sale voucher post nahi hua'
+        throw new Error(`${message}. Bill update ho gaya, lekin ledger pending hai.`)
+      }
       const paidBefore = money(existing.amt_paid || 0)
       const paidAfter = money(rec.amt_paid || 0)
       const paidTouched = patch.amt_paid != null && Math.abs(paidBefore - paidAfter) > 0.01
@@ -242,9 +301,6 @@ export const useInvoiceStore = defineStore('invoices', () => {
           pay_status: existing.pay_status,
           last_payment_date: existing.last_payment_date,
         })
-      } else if (!covering && paidTouched) {
-        const refreshed = await repo.get(id)
-        if (refreshed) await syncReceiptVoucher(refreshed)
       }
       await recordInvoiceMovements(rec)
       await logActivity(rec.firm_id, 'update', 'invoice', rec.id, `Invoice ${rec.bill_no} updated`)
@@ -353,9 +409,14 @@ export const useInvoiceStore = defineStore('invoices', () => {
     const paymentAmount = money(Math.max(0, amount))
     if (paymentAmount <= 0) return
     const payDate = date || new Date().toISOString().slice(0, 10)
+    await assertSalesMonthWritable(existing.firm_id, payDate)
     const mode = opts.mode ?? (onlyBillIds?.length ? 'primary_then_fifo' : 'fifo')
     const excessAction: PaymentExcessAction = opts.excessAction ?? 'advance'
     const settleReason: PaymentSettleReason = opts.settleReason ?? 'round_off'
+    const paymentAccount = opts.paymentAccount || 'Bank Account (Primary)'
+    const advanceMode = /cash/i.test(paymentAccount) && !/bank/i.test(paymentAccount) ? 'cash' as const : 'bank' as const
+    const utrNote = opts.utr?.trim() ? `UTR ${opts.utr.trim()}` : ''
+    const accounting = useAccountingStore()
 
     if (isWriteOff) {
       const previousPaid = money(existing.amt_paid || 0)
@@ -371,15 +432,21 @@ export const useInvoiceStore = defineStore('invoices', () => {
         notes: `${existing.notes || ''} [Write-off: ₹${writeOffAmt.toFixed(2)} — ${reasonText}]`.trim(),
       })
 
-      const accounting = useAccountingStore()
-      const settleNote = `${note}${note ? ' | ' : ''}${reasonText} ₹${writeOffAmt.toFixed(2)}`
-      await accounting.postPaymentVoucher(
+      const settleNote = [note, reasonText && `${reasonText} ₹${writeOffAmt.toFixed(2)}`, utrNote].filter(Boolean).join(' | ')
+      const voucher = await accounting.postPaymentVoucher(
         id, 'invoice', applied, true, writeOffAmt, payDate, settleNote,
-        'Bank Account (Primary)',
+        paymentAccount,
         { replace: false },
       )
       await load()
-      return
+      return {
+        voucherNo: voucher?.voucher_no || '',
+        date: payDate,
+        amount: applied,
+        partyName: existing.party_name,
+        billNo: existing.bill_no,
+        account: paymentAccount,
+      }
     }
 
     const firmInvoices = await db.invoices.where('firm_id').equals(existing.firm_id).toArray()
@@ -397,7 +464,6 @@ export const useInvoiceStore = defineStore('invoices', () => {
       if (inv) billNos[inv.id] = inv.bill_no
     }
 
-    const accounting = useAccountingStore()
     const appliedTotal = allocationAppliedTotal(allocations)
     const excess = money(paymentAmount - appliedTotal)
     if (excess > 0.01 && excessAction === 'block') {
@@ -421,10 +487,10 @@ export const useInvoiceStore = defineStore('invoices', () => {
     const lumpPrefix = allocations.length > 1 || excess > 0.01
       ? `Lump ₹${paymentAmount.toLocaleString('en-IN')} · ${breakdown}`
       : breakdown
-    const finalNote = [note, lumpPrefix, excessNote, allocTag].filter(Boolean).join(' | ')
-    await accounting.postPaymentVoucher(
+    const finalNote = [note, utrNote, lumpPrefix, excessNote, allocTag].filter(Boolean).join(' | ')
+    const voucher = await accounting.postPaymentVoucher(
       id, 'invoice', voucherCash, false, 0, payDate, finalNote,
-      'Bank Account (Primary)',
+      paymentAccount,
       { replace: false },
     )
 
@@ -447,15 +513,23 @@ export const useInvoiceStore = defineStore('invoices', () => {
         direction: 'in',
         date: payDate,
         amount: excess,
-        mode: 'bank',
+        mode: advanceMode,
         narration: `Excess from receipt on ${existing.bill_no}${note ? ` — ${note}` : ''}`,
       })
     }
 
     await load()
+    return {
+      voucherNo: voucher?.voucher_no || '',
+      date: payDate,
+      amount: voucherCash,
+      partyName: existing.party_name,
+      billNo: existing.bill_no,
+      account: paymentAccount,
+    }
   }
 
-  async function clearPayment(id: string) {
+  async function clearPayment(id: string, voucherId?: string) {
     const existing = await repo.get(id)
     if (!existing) {
       throw new Error('Invoice nahi mili — payment clear fail')
@@ -477,33 +551,53 @@ export const useInvoiceStore = defineStore('invoices', () => {
       throw new Error(`Invoice ${existing.bill_no} par koi payment nahi hai.`)
     }
 
+    const covering = firmVouchers
+      .filter((v) => plan.voucherIds.includes(v.id))
+      .sort((a, b) => b.date.localeCompare(a.date) || (b.updated_at || '').localeCompare(a.updated_at || ''))
+    const target = voucherId ? covering.find((v) => v.id === voucherId) : covering[0]
     const accounting = useAccountingStore()
-    for (const refId of plan.voucherRefIds) {
-      await accounting.reverseLedgerByRef(refId)
-    }
-    // Fallback: delete by id if ref reverse missed (empty/mismatched ref_id).
-    for (const voucherId of plan.voucherIds) {
-      const still = await db.vouchers.get(voucherId)
-      if (still && !still.is_deleted) await accounting.deleteVoucherById(voucherId)
+    const stamp = new Date().toISOString().slice(0, 10)
+
+    if (voucherId && !target) {
+      throw new Error('Voucher nahi mili — payment clear fail')
     }
 
-    if (action === 'voucher_only') {
-      await logActivity(existing.firm_id, 'update', 'invoice', id, `Orphan payment voucher removed for ${existing.bill_no}`)
+    if (!target) {
+      await repo.update(id, {
+        amt_paid: 0,
+        pay_status: payStatusFromPaid(existing.grand_total, 0),
+        last_payment_date: undefined,
+        notes: `${existing.notes || ''} [Payment reversed ${stamp}]`.trim(),
+      })
+      await logActivity(existing.firm_id, 'update', 'invoice', id, `Bill payment cleared without voucher on ${existing.bill_no}`)
       await load()
       return
     }
 
-    const stamp = new Date().toISOString().slice(0, 10)
-    const targetIds = plan.billIds
+    await assertSalesMonthWritable(existing.firm_id, target.date)
+    await accounting.deleteVoucherById(target.id)
 
-    for (const billId of targetIds) {
-      const inv = firmInvoices.find((row) => row.id === billId)
-      if (!inv || money(inv.amt_paid || 0) <= 0) continue
-      await repo.update(billId, {
-        amt_paid: 0,
-        pay_status: payStatusFromPaid(inv.grand_total, 0),
-        last_payment_date: undefined,
-        notes: `${inv.notes || ''} [Payment reversed ${stamp}]`.trim(),
+    const parts = parseAllocTag(target.narration || '')
+    const reductions = parts.length
+      ? parts
+      : [{
+          id: existing.id,
+          amount: money((target.entries || []).reduce((sum, entry) => {
+            const bank = /bank|cash/i.test(entry.accountName || '') ? (entry.debit || 0) : 0
+            const writeOff = /round\s*off/i.test(entry.accountName || '') ? (entry.debit || 0) : 0
+            return sum + bank + writeOff
+          }, 0)),
+        }]
+
+    for (const part of reductions) {
+      const inv = firmInvoices.find((row) => row.id === part.id)
+      if (!inv) continue
+      const nextPaid = money(Math.max(0, (inv.amt_paid || 0) - part.amount))
+      await repo.update(inv.id, {
+        amt_paid: nextPaid,
+        pay_status: payStatusFromPaid(inv.grand_total, nextPaid),
+        last_payment_date: nextPaid <= 0.01 ? undefined : inv.last_payment_date,
+        notes: `${inv.notes || ''} [Receipt reversed ${stamp} ₹${part.amount.toFixed(2)}]`.trim(),
       })
     }
 
@@ -512,7 +606,7 @@ export const useInvoiceStore = defineStore('invoices', () => {
       'update',
       'invoice',
       id,
-      `Payment reversed on ${existing.bill_no}${targetIds.length > 1 ? ` (+${targetIds.length - 1} linked bills)` : ''}`,
+      `One receipt reversed on ${existing.bill_no}${reductions.length > 1 ? ` (${reductions.length} bills)` : ''}`,
     )
     await load()
   }

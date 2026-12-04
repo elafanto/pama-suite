@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildPaymentRegistry, paymentRegistryTotals } from '@/services/paymentRegistry'
+import { buildPaymentRegistry, orphanPaidBills, paymentRegistryTotals } from '@/services/paymentRegistry'
 import type { Invoice, Purchase, Voucher } from '@/types/models'
 
 describe('paymentRegistry', () => {
@@ -50,10 +50,10 @@ describe('paymentRegistry', () => {
     expect(paymentRegistryTotals(rows).duplicateRows).toBe(2)
   })
 
-  it('shows bill-only paid row when voucher missing', () => {
+  it('does not list a paid bill as a receipt when the voucher is missing', () => {
     const rows = buildPaymentRegistry({ vouchers: [] as Voucher[], invoices, purchases: [] as Purchase[] })
-    expect(rows).toHaveLength(1)
-    expect(rows[0].source).toBe('bill_only')
-    expect(rows[0].amount).toBe(10000)
+    expect(rows).toHaveLength(0)
+    const warnings = orphanPaidBills({ vouchers: [] as Voucher[], invoices, purchases: [] as Purchase[] })
+    expect(warnings[0]).toContain('INV-1')
   })
 })
