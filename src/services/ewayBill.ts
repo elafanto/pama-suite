@@ -18,7 +18,7 @@ export interface EwayEligibility {
   reason: string
 }
 
-/** Intra: ≥ ₹50k. Inter-state: all bills (below ₹50k = suggested). Job-work challans use the same value rules. */
+/** Intra and inter-state: ≥ ₹50k is required. Below ₹50k the JSON option stays available (suggested, not auto). Job-work challans use the same value rules. */
 export function getEwayEligibility(invoice: Pick<Invoice, 'doc_type' | 'grand_total' | 'gst_type' | 'is_deleted' | 'cancelled_at'>): EwayEligibility {
   const dt = String(invoice.doc_type || 'INVOICE').toUpperCase()
   if (dt !== 'INVOICE' && dt !== 'DELIVERY_CHALLAN') {
@@ -57,7 +57,12 @@ export function getEwayEligibility(invoice: Pick<Invoice, 'doc_type' | 'grand_to
     }
   }
 
-  return { show: false, autoSelect: false, level: 'none', reason: '' }
+  return {
+    show: true,
+    autoSelect: false,
+    level: 'suggested',
+    reason: '₹50,000 se kam — E-Way optional. History me 🚚 ya E-Way tab se JSON le sakte ho.',
+  }
 }
 
 const fmtD = (iso: string) => {

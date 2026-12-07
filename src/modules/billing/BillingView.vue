@@ -573,8 +573,8 @@ function createNoteFromHistory(inv: Invoice, noteType: 'CREDIT_NOTE' | 'DEBIT_NO
 
 const saveButtonLabel = computed(() => {
   if (editingId.value) return isChallanForm.value ? 'Update Challan' : 'Update Bill'
-  if (form.doc_type === 'INVOICE' && formEwayEligibility.value.show) return 'Save Bill + E-Way JSON'
-  if (isChallanForm.value && formEwayEligibility.value.show) return 'Save Challan + E-Way JSON'
+  if (form.doc_type === 'INVOICE' && formEwayEligibility.value.autoSelect) return 'Save Bill + E-Way JSON'
+  if (isChallanForm.value && formEwayEligibility.value.autoSelect) return 'Save Challan + E-Way JSON'
   return isChallanForm.value ? 'Save Challan' : 'Save Bill'
 })
 
@@ -583,6 +583,9 @@ function tryAutoEwayDownload(invoice: Invoice): string {
   if (!firm) return ''
   const el = getEwayEligibility(invoice)
   if (!el.show) return ''
+  if (!el.autoSelect) {
+    return '\n\nE-Way optional hai (₹50,000 se kam). History me 🚚 se JSON download kar sakte ho.'
+  }
   if (!(invoice.vehicle || '').trim()) {
     return '\n\nE-Way: vehicle number transport section me bharein, phir History se JSON download karein.'
   }
@@ -2608,8 +2611,8 @@ onMounted(async () => {
           Upload: <strong>ewaybillgst.gov.in → Generate Bulk</strong>
         </p>
         <div class="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-3 mb-4 space-y-1">
-          <div><strong>Same state (intra):</strong> sirf bill ≥ ₹50,000</div>
-          <div><strong>Inter-state:</strong> har amount par JSON (₹50,000 se kam = <em>Suggested</em>, optional)</div>
+          <div><strong>₹50,000 se kam:</strong> same state aur inter-state dono pe E-Way JSON optional hai — select karke download karo.</div>
+          <div><strong>₹50,000 ya usse zyada:</strong> E-Way zaroori (Required).</div>
           <div>Transport details (vehicle, distance, LR) bill me bharein — JSON me jayenge.</div>
         </div>
         <div class="flex flex-wrap gap-3 items-end mb-4">
@@ -2643,7 +2646,7 @@ onMounted(async () => {
             <tbody>
               <tr v-if="!ewayCandidates.length">
                 <td colspan="9" class="text-center text-slate-400 py-10">
-                  Is date range me koi eligible bill nahi (Tax Invoice + amount rules).
+                  Is date range me koi invoice / challan nahi.
                 </td>
               </tr>
               <tr v-for="b in ewayCandidates" :key="b.id" class="border-t border-slate-100 hover:bg-slate-50">

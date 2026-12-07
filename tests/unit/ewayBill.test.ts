@@ -48,6 +48,13 @@ describe('getEwayEligibility', () => {
   it('hides credit notes', () => {
     expect(getEwayEligibility(makeInv({ doc_type: 'CREDIT_NOTE', grand_total: 60000 })).show).toBe(false)
   })
+
+  it('still offers e-way for same-state bills under 50000', () => {
+    const el = getEwayEligibility(makeInv({ grand_total: 12000, gst_type: 'intra' }))
+    expect(el.show).toBe(true)
+    expect(el.level).toBe('suggested')
+    expect(el.autoSelect).toBe(false)
+  })
 })
 
 describe('buildEwayJson job work challan', () => {
