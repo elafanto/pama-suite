@@ -613,25 +613,36 @@ watch(() => firmStore.activeFirmId, () => {
   invoiceStore.load()
 })
 
+function applyShipFromParty(match: { name: string; addr: string; city: string; pin: string; email: string; gst: string; state: string }) {
+  form.ship.name = match.name
+  form.ship.addr = match.addr
+  form.ship.city = match.city
+  form.ship.pin = match.pin
+  form.ship.email = match.email
+  form.ship.gstin = match.gst
+  form.ship.state = resolvePlaceOfSupplyState({ gstin: match.gst, state: match.state }) || match.state
+}
+
 // Autocomplete customer selection
 function handleCustSelect() {
   const match = findPartyByName(form.party_name)
   if (match) {
     form.party_id = match.id
     form.party_name = match.name
-    form.ship.name = match.name
-    form.ship.addr = match.addr
-    form.ship.city = match.city
-    form.ship.pin = match.pin
-    form.ship.email = match.email
-    form.ship.gstin = match.gst
-    // Prefer GSTIN prefix — party.state may be a name like "Uttarakhand" from old data.
-    form.ship.state = resolvePlaceOfSupplyState({ gstin: match.gst, state: match.state }) || match.state
+    if (form.sameAsBuyer) applyShipFromParty(match)
     detectGstType()
     syncDestinationFromShip()
   } else {
     form.party_id = null
   }
+}
+
+function handleConsigneeSelect() {
+  const match = findPartyByName(form.ship.name)
+  if (!match) return
+  applyShipFromParty(match)
+  detectGstType()
+  syncDestinationFromShip()
 }
 
 /** Keep ship.state in sync with GSTIN digits when user types a GSTIN. */
@@ -664,7 +675,11 @@ function detectGstType() {
   )
 }
 
-watch(() => form.sameAsBuyer, () => {
+watch(() => form.sameAsBuyer, (same) => {
+  if (same) {
+    const match = findPartyByName(form.party_name)
+    if (match) applyShipFromParty(match)
+  }
   detectGstType()
   syncDestinationFromShip()
 })
@@ -942,6 +957,26 @@ function toggleHistorySelect(id: string) {
   const i = selectedHistoryIds.value.indexOf(id)
   if (i >= 0) selectedHistoryIds.value.splice(i, 1)
   else selectedHistoryIds.value.push(id)
+}
+
+const historyAllSelected = computed(() =>
+  filteredInvoices.value.length > 0
+  && filteredInvoices.value.every((inv) => selectedHistoryIds.value.includes(inv.id)),
+)
+
+function toggleHistorySelectAll(ev?: Event) {
+  const ids = filteredInvoices.value.map((inv) => inv.id)
+  const turnOn = ev?.target instanceof HTMLInputElement
+    ? ev.target.checked
+    : !historyAllSelected.value
+  if (!turnOn) {
+    const drop = new Set(ids)
+    selectedHistoryIds.value = selectedHistoryIds.value.filter((id) => !drop.has(id))
+    return
+  }
+  const next = new Set(selectedHistoryIds.value)
+  for (const id of ids) next.add(id)
+  selectedHistoryIds.value = [...next]
 }
 
 async function bulkCancelHistory() {
@@ -1951,9 +1986,20 @@ onMounted(async () => {
           <div v-if="!form.sameAsBuyer" class="p-2.5 bg-slate-50 rounded-lg border border-slate-200 space-y-2">
             <h3 class="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Consignee Shipping Details</h3>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <div><label class="pp-label !mb-0.5">Consignee Name</label><input v-model="form.ship.name" class="pp-input !py-1.5 !text-sm" /></div>
+              <div>
+                <label class="pp-label !mb-0.5">Consignee Name</label>
+                <input
+                  v-model="form.ship.name"
+                  list="customerList"
+                  class="pp-input !py-1.5 !text-sm"
+                  placeholder="Party name search karo..."
+                  @input="handleConsigneeSelect"
+                  @change="handleConsigneeSelect"
+                />
+              </div>
               <div><label class="pp-label !mb-0.5">GSTIN</label><input v-model="form.ship.gstin" @input="onShipGstinInput" class="pp-input !py-1.5 !text-sm uppercase" placeholder="05ABCDE1234F1Z5" /></div>
             </div>
+            <p class="text-[10px] text-slate-500">Parties mein save karo, phir yahan naam choose karo — address, city, PIN aur GSTIN khud aa jayenge.</p>
             <div><label class="pp-label !mb-0.5">Address</label><input v-model="form.ship.addr" class="pp-input !py-1.5 !text-sm" /></div>
             <div class="grid grid-cols-3 gap-2">
               <div><label class="pp-label !mb-0.5">City</label><input v-model="form.ship.city" class="pp-input !py-1.5 !text-sm" /></div>
@@ -2339,6 +2385,12 @@ onMounted(async () => {
           <input v-model="hideCancelled" type="checkbox" class="h-4 w-4" />
           Hide cancelled
         </label>
+        <button
+          type="button"
+          class="pp-btn pp-btn-ghost !text-xs"
+          :disabled="!filteredInvoices.length"
+          @click="toggleHistorySelectAll()"
+        >{{ historyAllSelected ? 'Clear shown' : `Select all (${filteredInvoices.length})` }}</button>
         <select
           v-if="selectedHistoryIds.length"
           v-model="bulkPdfCopy"
@@ -2366,7 +2418,15 @@ onMounted(async () => {
         <table class="w-full text-sm min-w-[900px]">
           <thead class="bg-slate-50 text-slate-500 text-xs uppercase font-semibold">
             <tr>
-              <th class="w-8 px-2 py-2.5"></th>
+              <th class="w-8 px-2 py-2.5 text-center">
+                <input
+                  type="checkbox"
+                  title="Select all bills in this list"
+                  :checked="historyAllSelected"
+                  :disabled="!filteredInvoices.length"
+                  @change="toggleHistorySelectAll"
+                />
+              </th>
               <th class="px-4 py-2.5" :class="salesSort.thClass('date')" @click="salesSort.toggle('date', 'desc')">Date{{ salesSort.indicator('date') }}</th>
               <th class="px-4 py-2.5" :class="salesSort.thClass('bill_no')" @click="salesSort.toggle('bill_no')">Bill No{{ salesSort.indicator('bill_no') }}</th>
               <th class="px-4 py-2.5" :class="salesSort.thClass('party_name')" @click="salesSort.toggle('party_name')">Client Name{{ salesSort.indicator('party_name') }}</th>
