@@ -2,7 +2,7 @@
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import type { DayAttendance, PayrollLine, Staff, StaffPayType } from '@/types/models'
 import {
-  PAYROLL_HOURS_PER_DAY,
+  staffDutyHours,
   applyDayPresetPreservingHours,
   dayFromPreset,
   isStaffEmployedOnDay,
@@ -60,6 +60,7 @@ const groupStaff = computed(() =>
 )
 
 const feedStaff = computed(() => groupStaff.value.find((s) => s.id === feedStaffId.value))
+const feedDayHours = computed(() => staffDutyHours(feedStaff.value))
 
 const payTypeLabel = computed(() => (props.payType === 'monthly' ? 'Monthly salary' : 'Daily wage'))
 
@@ -223,7 +224,10 @@ function buildDayAttendance(day: string): DayAttendance | null {
   }
 
   if (dutyRaw === '') return null
-  const duty = Math.max(0, Number(dutyRaw) || 0)
+  const cap = feedDayHours.value
+  const typed = Math.max(0, Number(dutyRaw) || 0)
+  const duty = Math.min(cap, typed)
+  if (typed > cap && draft[day]) draft[day].duty = String(cap)
   if (duty === 0 && ot === 0) {
     return { duty_hours: 0, off_paid: false, ot_hours: 0, kind: 'absent' }
   }
@@ -391,7 +395,7 @@ function quickFill(preset: 'full' | 'sunday' | 'holiday' | 'absent' | 'clear') {
     }
     if (isOtOnlyDay(d)) continue // Sunday/Holiday: normal duty fill nahi
     if (preset === 'full') {
-      draft[d] = { duty: String(PAYROLL_HOURS_PER_DAY), ot: draft[d]?.ot || '' }
+      draft[d] = { duty: String(feedDayHours.value), ot: draft[d]?.ot || '' }
     } else if (preset === 'absent') {
       draft[d] = { duty: 'A', ot: '' }
     }
@@ -453,7 +457,7 @@ function clearAllStaffOnDay(day: string) {
       </div>
 
       <div v-if="feedStaff && editable" class="flex flex-wrap gap-2">
-        <button type="button" class="pp-btn pp-btn-ghost !py-1.5 !text-xs" @click="quickFill('full')">All 8h duty</button>
+        <button type="button" class="pp-btn pp-btn-ghost !py-1.5 !text-xs" @click="quickFill('full')">All {{ feedDayHours }}h duty</button>
         <button type="button" class="pp-btn pp-btn-ghost !py-1.5 !text-xs border-indigo-200 text-indigo-800" @click="quickFill('sunday')">Sundays paid off</button>
         <button type="button" class="pp-btn pp-btn-ghost !py-1.5 !text-xs border-violet-200 text-violet-800" @click="quickFill('holiday')">Fill holiday (0+paid)</button>
         <button type="button" class="pp-btn pp-btn-ghost !py-1.5 !text-xs text-rose-700" @click="quickFill('clear')">Clear all</button>
@@ -466,7 +470,7 @@ function clearAllStaffOnDay(day: string) {
             · {{ feedStaff.name }}
           </div>
           <div class="text-xs text-slate-500">
-            {{ payTypeLabel }} · Duty + OT
+            {{ payTypeLabel }} · normal duty {{ feedDayHours }}h · Duty + OT
           </div>
         </div>
 
@@ -517,7 +521,7 @@ function clearAllStaffOnDay(day: string) {
                     inputmode="text"
                     class="pp-input !py-1.5 !text-sm font-mono w-full"
                     placeholder="h / A"
-                    title="Hours ya A = Absent"
+                    :title="`Normal duty 0–${feedDayHours}. Usse zyada OT box me. A = Absent`"
                     @keydown="onDutyKeydown(d, $event); onDutyKeydownShiftTab(d, $event)"
                     @blur="commitStaffHours"
                   />
@@ -552,7 +556,9 @@ function clearAllStaffOnDay(day: string) {
                   <template v-else-if="isOtOnlyDay(d)">{{ isSunday(year, month, d) ? 'Sunday' : 'Holiday' }} — OT only</template>
                   <template v-else-if="/^a$/i.test(cellText(draft[d]?.duty))">Absent</template>
                   <template v-else-if="cellText(draft[d]?.duty) === ''">Unmarked</template>
-                  <template v-else>Work</template>
+                  <template v-else-if="Number(cellText(draft[d]?.duty)) > feedDayHours">{{ feedDayHours }}h tak normal — extra OT me</template>
+                  <template v-else-if="Number(cellText(draft[d]?.duty)) < feedDayHours">{{ feedDayHours - Number(cellText(draft[d]?.duty)) }}h off</template>
+                  <template v-else>Full {{ feedDayHours }}h</template>
                 </td>
               </tr>
             </tbody>

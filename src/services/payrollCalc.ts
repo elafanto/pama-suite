@@ -12,6 +12,7 @@ import type {
 } from '@/types/models'
 
 export const PAYROLL_HOURS_PER_DAY = 8
+export const PAYROLL_LONG_DAY_HOURS = 12
 export const MAX_STAFF = 50
 /** Calendar-day wage model starts from this payroll month (YYYY-MM). */
 export const PAYROLL_CALENDAR_WAGE_FROM = '2026-09'
@@ -27,15 +28,22 @@ export function periodCalendarDays(period: string): number {
   return daysInMonth(y, m)
 }
 
-/** Monthly ÷ calendar days (30/31/28/29) → daily; daily ÷ 8 → hourly. Both ceil to ₹. */
+/** Staff working day is 8h unless explicitly set to 12h. */
+export function staffDutyHours(staff?: { duty_hours_per_day?: number | null } | null): 8 | 12 {
+  return Number(staff?.duty_hours_per_day) === PAYROLL_LONG_DAY_HOURS ? 12 : 8
+}
+
+/** Monthly ÷ calendar days → daily; daily ÷ working-day hours → hourly. Both ceil to ₹. */
 export function deriveWageRates(
   monthlyAmount: number,
   calendarDays: number,
+  hoursPerDay: number = PAYROLL_HOURS_PER_DAY,
 ): { daily_wage: number; hourly_wage: number } {
   const monthly = Math.max(0, Number(monthlyAmount) || 0)
   const days = Math.max(1, Math.floor(Number(calendarDays) || 30))
+  const hours = staffDutyHours({ duty_hours_per_day: hoursPerDay })
   const daily_wage = monthly > 0 ? ceilRupee(monthly / days) : 0
-  const hourly_wage = daily_wage > 0 ? ceilRupee(daily_wage / PAYROLL_HOURS_PER_DAY) : 0
+  const hourly_wage = daily_wage > 0 ? ceilRupee(daily_wage / hours) : 0
   return { daily_wage, hourly_wage }
 }
 
@@ -133,16 +141,19 @@ export function staffSalaryForPeriod(
 /** Staff record with monthly/daily/hourly rates resolved for a payroll month. */
 export function staffWithSalaryForPeriod(staff: Staff, period: string): Staff {
   const monthly_amount = staffSalaryForPeriod(staff, period)
-  const rates = deriveWageRates(monthly_amount, periodCalendarDays(period))
+  const rates = deriveWageRates(monthly_amount, periodCalendarDays(period), staffDutyHours(staff))
   return { ...staff, monthly_amount, daily_wage: rates.daily_wage, hourly_wage: rates.hourly_wage }
 }
 
 export function staffDisplayRates(
-  staff: Pick<Staff, 'monthly_amount' | 'salary_history'>,
+  staff: Pick<Staff, 'monthly_amount' | 'salary_history' | 'duty_hours_per_day'>,
   refPeriod = currentPeriod(),
 ): { monthly_amount: number; daily_wage: number; hourly_wage: number } {
   const monthly_amount = staffSalaryForPeriod(staff, refPeriod)
-  return { monthly_amount, ...deriveWageRates(monthly_amount, periodCalendarDays(refPeriod)) }
+  return {
+    monthly_amount,
+    ...deriveWageRates(monthly_amount, periodCalendarDays(refPeriod), staffDutyHours(staff)),
+  }
 }
 
 export function upsertSalaryHistoryEntry(
@@ -518,18 +529,20 @@ export function sundayDayKeys(year: number, month: number): string[] {
   return keys
 }
 
-/** Off-duty hours when duty &lt; 8 (e.g. 6 hr duty → 2 hr off). */
-export function calcOffDutyHours(dutyHours: number | null): number {
+/** Off-duty hours when duty is below the staff working day (8h or 12h). */
+export function calcOffDutyHours(dutyHours: number | null, hoursPerDay: number = PAYROLL_HOURS_PER_DAY): number {
   if (dutyHours === null || dutyHours < 0) return 0
-  const duty = Math.min(PAYROLL_HOURS_PER_DAY, dutyHours)
-  return Math.max(0, PAYROLL_HOURS_PER_DAY - duty)
+  const cap = staffDutyHours({ duty_hours_per_day: hoursPerDay })
+  const duty = Math.min(cap, dutyHours)
+  return Math.max(0, cap - duty)
 }
 
 export type DayBulkPreset = 'full' | 'half' | 'absent' | 'leave' | 'holiday' | 'sunday'
 
-export function dayFromPreset(preset: DayBulkPreset): DayAttendance {
-  if (preset === 'full') return { duty_hours: 8, off_paid: false, ot_hours: 0, kind: 'work' }
-  if (preset === 'half') return { duty_hours: 4, off_paid: false, ot_hours: 0, kind: 'work' }
+export function dayFromPreset(preset: DayBulkPreset, hoursPerDay: number = PAYROLL_HOURS_PER_DAY): DayAttendance {
+  const dayLen = staffDutyHours({ duty_hours_per_day: hoursPerDay })
+  if (preset === 'full') return { duty_hours: dayLen, off_paid: false, ot_hours: 0, kind: 'work' }
+  if (preset === 'half') return { duty_hours: dayLen / 2, off_paid: false, ot_hours: 0, kind: 'work' }
   if (preset === 'absent') return { duty_hours: 0, off_paid: false, ot_hours: 0, kind: 'absent' }
   if (preset === 'holiday') return { duty_hours: 0, off_paid: true, ot_hours: 0, kind: 'holiday' }
   // Sunday weekly off is a paid calendar day (same as holiday when not working).
@@ -581,7 +594,7 @@ export function isPaidRestDay(day: DayAttendance | undefined): boolean {
 }
 
 /**
- * Duty is “poori” when every employed working day has full 8h duty.
+ * Duty is “poori” when every employed working day has a full duty day (8h or 12h).
  * Paid rest days (Sunday / holiday / leave) are skipped for this check.
  * Unmarked, absent, or partial duty → incomplete (informational only).
  */
@@ -589,8 +602,9 @@ export function hasCompleteWorkingDuty(
   dayHours: Record<string, DayAttendance>,
   year: number,
   month: number,
-  staff?: Pick<Staff, 'joining_date' | 'leaving_date'>,
+  staff?: Pick<Staff, 'joining_date' | 'leaving_date' | 'duty_hours_per_day'>,
 ): boolean {
+  const dayLen = staffDutyHours(staff)
   const dim = daysInMonth(year, month)
   for (let d = 1; d <= dim; d++) {
     const key = String(d).padStart(2, '0')
@@ -599,7 +613,7 @@ export function hasCompleteWorkingDuty(
     if (isPaidRestDay(day)) continue
     if (!day || day.duty_hours === null) return false
     const duty = Math.max(0, Number(day.duty_hours) || 0)
-    if (duty < PAYROLL_HOURS_PER_DAY) return false
+    if (duty < dayLen) return false
   }
   return true
 }
@@ -638,13 +652,14 @@ export function monthWorkingDayCount(
   return n
 }
 
-/** Full-month expected duty hours = working days × 8 (Sundays + holidays out). */
+/** Full-month expected duty hours = working days × staff day length (Sundays + holidays out). */
 export function monthExpectedDutyHours(
   year: number,
   month: number,
   holidayKeys: Iterable<string> = [],
+  hoursPerDay: number = PAYROLL_HOURS_PER_DAY,
 ): number {
-  return monthWorkingDayCount(year, month, holidayKeys) * PAYROLL_HOURS_PER_DAY
+  return monthWorkingDayCount(year, month, holidayKeys) * staffDutyHours({ duty_hours_per_day: hoursPerDay })
 }
 
 /** Sum of fed duty + OT hours (actual hours worked). */
@@ -693,15 +708,16 @@ export interface DayHourBreakdown {
 
 export function breakdownDay(
   day: DayAttendance | undefined,
-  opts?: { grantPaidOffs?: boolean },
+  opts?: { grantPaidOffs?: boolean; hoursPerDay?: number },
 ): DayHourBreakdown {
   if (!day || day.duty_hours === null) {
     return { paid: 0, unpaid: 0, duty: 0, off: 0, ot: 0 }
   }
 
+  const dayLen = staffDutyHours({ duty_hours_per_day: opts?.hoursPerDay })
   const grantPaidOffs = opts?.grantPaidOffs !== false
   const dutyRaw = Math.max(0, Number(day.duty_hours) || 0)
-  const dutyRegular = Math.min(PAYROLL_HOURS_PER_DAY, dutyRaw)
+  const dutyRegular = Math.min(dayLen, dutyRaw)
   const ot = Math.max(0, Number(day.ot_hours) || 0)
   const workedOnOff = dutyRaw > 0 || ot > 0
 
@@ -709,40 +725,40 @@ export function breakdownDay(
   if (day.kind === 'sunday') {
     if (workedOnOff) {
       return {
-        paid: PAYROLL_HOURS_PER_DAY + ot,
+        paid: dayLen + ot,
         unpaid: 0,
         duty: dutyRegular,
-        off: dutyRegular === 0 ? PAYROLL_HOURS_PER_DAY : calcOffDutyHours(dutyRegular),
+        off: dutyRegular === 0 ? dayLen : calcOffDutyHours(dutyRegular, dayLen),
         ot,
       }
     }
     if (!grantPaidOffs) {
       return {
         paid: 0,
-        unpaid: PAYROLL_HOURS_PER_DAY,
+        unpaid: dayLen,
         duty: 0,
-        off: PAYROLL_HOURS_PER_DAY,
+        off: dayLen,
         ot: 0,
       }
     }
     return {
-      paid: PAYROLL_HOURS_PER_DAY,
+      paid: dayLen,
       unpaid: 0,
       duty: 0,
-      off: PAYROLL_HOURS_PER_DAY,
+      off: dayLen,
       ot: 0,
     }
   }
 
-  const off = calcOffDutyHours(dutyRegular)
+  const off = calcOffDutyHours(dutyRegular, dayLen)
   const isRestOff =
     !workedOnOff && (day.kind === 'holiday' || day.kind === 'leave' || (dutyRegular === 0 && day.off_paid))
   if (isRestOff && !grantPaidOffs) {
     return {
       paid: 0,
-      unpaid: PAYROLL_HOURS_PER_DAY,
+      unpaid: dayLen,
       duty: 0,
-      off: PAYROLL_HOURS_PER_DAY,
+      off: dayLen,
       ot: 0,
     }
   }
@@ -759,7 +775,7 @@ export function breakdownDay(
 export function summarizeDayHours(
   dayHours: Record<string, DayAttendance>,
   daysInPeriod: number,
-  opts?: { grantPaidOffs?: boolean },
+  opts?: { grantPaidOffs?: boolean; hoursPerDay?: number },
 ): {
   days_present: number
   days_half: number
@@ -771,6 +787,7 @@ export function summarizeDayHours(
   total_paid_hours: number
 } {
   const grantPaidOffs = opts?.grantPaidOffs !== false
+  const dayLen = staffDutyHours({ duty_hours_per_day: opts?.hoursPerDay })
   let days_present = 0
   let days_half = 0
   let days_absent = 0
@@ -785,7 +802,7 @@ export function summarizeDayHours(
     const day = dayHours[key]
     if (!day || day.duty_hours === null) continue
 
-    const b = breakdownDay(day, { grantPaidOffs })
+    const b = breakdownDay(day, { grantPaidOffs, hoursPerDay: dayLen })
     total_duty_hours += b.duty
     total_off_unpaid_hours += b.unpaid
     total_ot_hours += b.ot
@@ -797,8 +814,8 @@ export function summarizeDayHours(
       if (grantPaidOffs || dayHasFedHours(day)) days_leave++
       else days_absent++
     } else if (day.duty_hours === 0) days_absent++
-    else if (day.duty_hours >= PAYROLL_HOURS_PER_DAY) days_present++
-    else if (day.duty_hours >= PAYROLL_HOURS_PER_DAY / 2) days_half++
+    else if (day.duty_hours >= dayLen) days_present++
+    else if (day.duty_hours >= dayLen / 2) days_half++
     else days_half++
   }
 
@@ -820,6 +837,7 @@ export function calcEarnedFromHours(
   hourlyWage: number,
   summary: ReturnType<typeof summarizeDayHours>,
   calendarDays: number,
+  hoursPerDay: number = PAYROLL_HOURS_PER_DAY,
 ): number {
   const hourly = Math.max(0, hourlyWage)
   const otPay = summary.total_ot_hours * hourly
@@ -829,15 +847,16 @@ export function calcEarnedFromHours(
     return ceilRupee(summary.total_paid_hours * hourly)
   }
 
+  const dayLen = staffDutyHours({ duty_hours_per_day: hoursPerDay })
   // Monthly: fixed salary − full-day absences − partial unpaid off-duty + OT.
-  // Absent days already contribute 8 unpaid hours in the summary; deduct those
+  // Absent days already contribute a full working day of unpaid hours; deduct those
   // only once via calendar daily wage (not again as hourly unpaid).
   const base = Math.max(0, Number(monthlyAmount) || 0)
   const daily = ceilRupee(base / days)
   const absentDeduction = summary.days_absent * daily
   const unpaidHoursExAbsent = Math.max(
     0,
-    summary.total_off_unpaid_hours - summary.days_absent * PAYROLL_HOURS_PER_DAY,
+    summary.total_off_unpaid_hours - summary.days_absent * dayLen,
   )
   const unpaidDeduction = unpaidHoursExAbsent * hourly
   return Math.max(0, ceilRupee(base - absentDeduction - unpaidDeduction + otPay))
@@ -845,14 +864,14 @@ export function calcEarnedFromHours(
 
 /** Salary expense for one staff on one day (paid hours × hourly wage). */
 export function calcDaySalaryExpense(
-  staff: Pick<Staff, 'hourly_wage'>,
+  staff: Pick<Staff, 'hourly_wage' | 'duty_hours_per_day'>,
   day: DayAttendance | undefined,
   opts?: { grantPaidOffs?: boolean },
 ): number {
   if (!day || day.duty_hours === null) return 0
   const hourly = Math.max(0, staff.hourly_wage)
   const grantPaidOffs = opts?.grantPaidOffs !== false
-  const paidHours = breakdownDay(day, { grantPaidOffs }).paid
+  const paidHours = breakdownDay(day, { grantPaidOffs, hoursPerDay: staffDutyHours(staff) }).paid
   if (paidHours <= 0) return 0
   return ceilRupee(paidHours * hourly)
 }
@@ -896,22 +915,22 @@ export function buildPayrollLine(
       : migrateMarksToDayHours(legacyMarks)
   const day_hours = filterDayHoursToEmployment(rawHours, staff, year, month)
 
-  // Expected = full calendar month minus Sundays/holidays (join date ignored).
+  const dayLen = staffDutyHours(staff)
   const holidayKeys = collectHolidayDayKeys([rawHours, day_hours])
-  const expected_duty_hours = monthExpectedDutyHours(year, month, holidayKeys)
+  const expected_duty_hours = monthExpectedDutyHours(year, month, holidayKeys, dayLen)
   const actual_duty_hours = sumActualDutyHours(day_hours)
 
   const duty_complete = hasCompleteWorkingDuty(day_hours, year, month, staff)
   // Manual toggle (default ON). Not auto-gated by duty_complete.
   const grant_paid_offs = existing?.grant_paid_offs !== false
-  const summary = summarizeDayHours(day_hours, dim, { grantPaidOffs: grant_paid_offs })
+  const summary = summarizeDayHours(day_hours, dim, { grantPaidOffs: grant_paid_offs, hoursPerDay: dayLen })
   const outsideDays = unpaidDaysOutsideEmployment(staff, year, month)
   const summaryForPay =
     outsideDays > 0 && staff.pay_type === 'monthly'
       ? {
           ...summary,
           days_absent: summary.days_absent + outsideDays,
-          total_off_unpaid_hours: summary.total_off_unpaid_hours + outsideDays * PAYROLL_HOURS_PER_DAY,
+          total_off_unpaid_hours: summary.total_off_unpaid_hours + outsideDays * dayLen,
         }
       : summary
   const earned = calcEarnedFromHours(
@@ -920,6 +939,7 @@ export function buildPayrollLine(
     staff.hourly_wage,
     summaryForPay,
     dim,
+    dayLen,
   )
   const adv = Math.max(0, advanceDeduction)
   const other = Math.min(Math.max(0, otherDeduction), Math.max(0, earned))
@@ -936,6 +956,7 @@ export function buildPayrollLine(
     monthly_amount: staff.monthly_amount,
     daily_wage: staff.daily_wage,
     hourly_wage: staff.hourly_wage,
+    duty_hours_per_day: dayLen,
     day_hours,
     days_present: summary.days_present,
     days_half: summary.days_half,
@@ -975,25 +996,27 @@ export function sumPayrollLines(lines: PayrollLine[]) {
 }
 
 /** Short label for attendance grid cell. */
-export function dayCellLabel(day: DayAttendance | undefined): string {
+export function dayCellLabel(day: DayAttendance | undefined, hoursPerDay: number = PAYROLL_HOURS_PER_DAY): string {
+  const dayLen = staffDutyHours({ duty_hours_per_day: hoursPerDay })
   if (!day || day.duty_hours === null) return '·'
   if (day.kind === 'holiday') return 'H'
   if (day.kind === 'sunday') return '☀'
-  if (day.duty_hours >= PAYROLL_HOURS_PER_DAY && !day.ot_hours && !calcOffDutyHours(day.duty_hours)) return '8'
-  const off = calcOffDutyHours(day.duty_hours)
+  if (day.duty_hours >= dayLen && !day.ot_hours && !calcOffDutyHours(day.duty_hours, dayLen)) return String(dayLen)
+  const off = calcOffDutyHours(day.duty_hours, dayLen)
   const parts: string[] = [String(day.duty_hours)]
   if (off > 0) parts.push(day.off_paid ? '✓' : '−')
   if (day.ot_hours > 0) parts.push(`+${day.ot_hours}`)
   return parts.join('')
 }
 
-export function dayCellClass(day: DayAttendance | undefined): string {
+export function dayCellClass(day: DayAttendance | undefined, hoursPerDay: number = PAYROLL_HOURS_PER_DAY): string {
+  const dayLen = staffDutyHours({ duty_hours_per_day: hoursPerDay })
   if (!day || day.duty_hours === null) return 'bg-slate-100 text-slate-400'
   if (day.kind === 'holiday') return 'bg-violet-500 text-white'
   if (day.kind === 'sunday') return 'bg-indigo-400 text-white'
   if (day.duty_hours === 0 && day.off_paid) return 'bg-sky-500 text-white'
   if (day.duty_hours === 0) return 'bg-rose-500 text-white'
-  if (day.duty_hours >= PAYROLL_HOURS_PER_DAY) return 'bg-emerald-500 text-white'
+  if (day.duty_hours >= dayLen) return 'bg-emerald-500 text-white'
   if (day.off_paid) return 'bg-teal-500 text-white'
   return 'bg-amber-400 text-navy'
 }

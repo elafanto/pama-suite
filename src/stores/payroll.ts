@@ -34,6 +34,7 @@ import {
   periodLastDate,
   resolveRunAdvanceRange,
   staffDisplayRates,
+  staffDutyHours,
   staffWithSalaryForPeriod,
   sumLinePayments,
   sumPayrollLines,
@@ -214,7 +215,11 @@ export const usePayrollStore = defineStore('payroll', () => {
     const leaving_date = (data.leaving_date || '').trim()
     const joining_date = (data.joining_date || '').trim()
     const salaryStartPeriod = (joining_date.slice(0, 7) || currentPeriod()).slice(0, 7)
-    const rates = deriveWageRates(data.monthly_amount, periodCalendarDays(salaryStartPeriod))
+    const rates = deriveWageRates(
+      data.monthly_amount,
+      periodCalendarDays(salaryStartPeriod),
+      staffDutyHours(data),
+    )
     const monthly = Math.max(0, Number(data.monthly_amount) || 0)
     const employee_code = (data.employee_code || '').trim()
       || allocateEmployeeCode(staffList.value, joining_date || new Date().toISOString().slice(0, 10))
@@ -518,7 +523,7 @@ export const usePayrollStore = defineStore('payroll', () => {
           }
           day_hours[d] = preserveHours
             ? applyDayPresetPreservingHours(day_hours[d], preset)
-            : { ...dayFromPreset(preset) }
+            : { ...dayFromPreset(preset, staffDutyHours(staff)) }
         }
         return buildLineForStaff(staff, run, day_hours, line.attendance, line)
       })
@@ -528,7 +533,7 @@ export const usePayrollStore = defineStore('payroll', () => {
       const day_hours: Record<string, DayAttendance> = {}
       for (const d of days) {
         if (!isStaffEmployedOnDay(staff, run.year, run.month, d)) continue
-        day_hours[d] = { ...dayFromPreset(preset) }
+        day_hours[d] = { ...dayFromPreset(preset, staffDutyHours(staff)) }
       }
       lines.push(buildLineForStaff(staff, run, day_hours, undefined))
     }

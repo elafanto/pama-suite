@@ -12,8 +12,10 @@ import {
   applyDayPresetPreservingHours,
   backfillEmployeeCodes,
   buildAdvanceItemsInRange,
+  breakdownDay,
   buildPayrollLine,
   calcEarnedFromHours,
+  calcOffDutyHours,
   collectHolidayDayKeys,
   dayFromPreset,
   dayHasFedHours,
@@ -31,6 +33,7 @@ import {
   periodLastDate,
   sortAdvanceItems,
   staffSalaryForPeriod,
+  staffDutyHours,
   staffWithSalaryForPeriod,
   sumActualDutyHours,
   summarizeDayHours,
@@ -711,5 +714,90 @@ describe('month expected vs actual duty hours', () => {
     expect(collectHolidayDayKeys([a, b])).toEqual(['02', '05'])
     expect(sumActualDutyHours(a)).toBe(8)
     expect(sumActualDutyHours(b)).toBe(7) // 6 duty + 1 OT
+  })
+})
+
+describe('12 hour working day', () => {
+  it('stays on 8h unless the staff day is explicitly 12', () => {
+    expect(staffDutyHours(null)).toBe(8)
+    expect(staffDutyHours({})).toBe(8)
+    expect(staffDutyHours({ duty_hours_per_day: 8 })).toBe(8)
+    expect(staffDutyHours({ duty_hours_per_day: 12 })).toBe(12)
+    expect(deriveWageRates(30000, 30)).toEqual({ daily_wage: 1000, hourly_wage: 125 })
+    expect(deriveWageRates(30000, 30, 12)).toEqual({ daily_wage: 1000, hourly_wage: 84 })
+  })
+
+  it('counts duty up to 12 as regular and only OT from the OT box', () => {
+    const ten = breakdownDay(
+      { duty_hours: 10, off_paid: false, ot_hours: 0, kind: 'work' },
+      { hoursPerDay: 12 },
+    )
+    expect(calcOffDutyHours(10, 12)).toBe(2)
+    expect(ten).toMatchObject({ duty: 10, off: 2, unpaid: 2, paid: 10, ot: 0 })
+
+    const full = breakdownDay(dayFromPreset('full', 12), { hoursPerDay: 12 })
+    expect(dayFromPreset('full', 12).duty_hours).toBe(12)
+    expect(dayFromPreset('half', 12).duty_hours).toBe(6)
+    expect(full).toMatchObject({ duty: 12, off: 0, unpaid: 0, paid: 12, ot: 0 })
+
+    const extraInDuty = breakdownDay(
+      { duty_hours: 14, off_paid: false, ot_hours: 2, kind: 'work' },
+      { hoursPerDay: 12 },
+    )
+    expect(extraInDuty).toMatchObject({ duty: 12, off: 0, ot: 2, paid: 14 })
+
+    const eightHourStaff = breakdownDay(
+      { duty_hours: 10, off_paid: false, ot_hours: 0, kind: 'work' },
+      { hoursPerDay: 8 },
+    )
+    expect(eightHourStaff).toMatchObject({ duty: 8, off: 0, ot: 0, paid: 8 })
+  })
+
+  it('snapshots a 12h line: expected hours × 12, short duty is off not OT', () => {
+    expect(monthExpectedDutyHours(2026, 9)).toBe(208)
+    expect(monthExpectedDutyHours(2026, 9, [], 12)).toBe(312)
+    expect(monthExpectedDutyHours(2026, 9, ['15'], 12)).toBe(300)
+
+    const staff: Staff = {
+      id: 's12',
+      firm_id: 'f1',
+      name: 'Twelve',
+      phone: '',
+      designation: 'Loader',
+      pay_type: 'monthly',
+      monthly_amount: 30000,
+      daily_wage: 1000,
+      hourly_wage: 84,
+      duty_hours_per_day: 12,
+      bank: '',
+      acno: '',
+      ifsc: '',
+      acname: '',
+      is_active: true,
+      created_at: '',
+      updated_at: '',
+      is_deleted: false,
+    }
+    const line = buildPayrollLine(
+      staff,
+      {
+        '01': { duty_hours: 10, off_paid: false, ot_hours: 0, kind: 'work' },
+        '02': dayFromPreset('full', 12),
+      },
+      undefined,
+      2026,
+      9,
+      0,
+      0,
+    )
+    expect(line.duty_hours_per_day).toBe(12)
+    expect(line.expected_duty_hours).toBe(312)
+    expect(line.total_duty_hours).toBe(22)
+    expect(line.total_off_unpaid_hours).toBe(2)
+    expect(line.total_ot_hours).toBe(0)
+    expect(line.days_present).toBe(1)
+    expect(line.days_half).toBe(1)
+    expect(line.earned).toBe(29832)
+    expect(breakdownDay(dayFromPreset('sunday'), { hoursPerDay: 12 }).paid).toBe(12)
   })
 })

@@ -8,7 +8,6 @@ import type { DayAttendance, PayrollPaymentMode, Staff, StaffAdvance, StaffPayTy
 import type { AdvanceSortMode } from '@/services/payrollCalc'
 import {
   MAX_STAFF,
-  PAYROLL_HOURS_PER_DAY,
   advanceAdjustedInLabel,
   advanceExceedsEarned,
   advanceOverEarnedAmount,
@@ -38,6 +37,7 @@ import {
   resolveRunAdvanceRange,
   sortAdvanceItems,
   staffSalaryForPeriod,
+  staffDutyHours,
   sortStaffAdvances,
   sumDaySalaryExpense,
   sundayDayKeys,
@@ -68,6 +68,7 @@ const staffForm = reactive({
   designation: '',
   pay_type: 'monthly' as StaffPayType,
   monthly_amount: 0,
+  duty_hours_per_day: 8 as 8 | 12,
   bank: '',
   acno: '',
   ifsc: '',
@@ -130,7 +131,13 @@ const dayForm = reactive<DayAttendance>(emptyDay())
 
 const dayModalOffHours = computed(() => {
   if (dayForm.duty_hours === null) return 0
-  return calcOffDutyHours(dayForm.duty_hours)
+  return calcOffDutyHours(dayForm.duty_hours, dayModalDayHours.value)
+})
+
+const dayModalDayHours = computed(() => {
+  const staff = periodStaff.value.find((s) => s.id === dayModalStaffId.value)
+    || store.staffList.find((s) => s.id === dayModalStaffId.value)
+  return staffDutyHours(staff)
 })
 
 /** Sunday / Holiday days: normal duty nahi — sirf OT. */
@@ -142,7 +149,11 @@ const dayModalOtOnly = computed(() => {
 })
 
 const wagePreview = computed(() =>
-  deriveWageRates(staffForm.monthly_amount, periodCalendarDays(period.value || currentPeriod())),
+  deriveWageRates(
+    staffForm.monthly_amount,
+    periodCalendarDays(period.value || currentPeriod()),
+    staffDutyHours(staffForm),
+  ),
 )
 
 async function saveKeyboardAttendance(staffId: string, dayHours: Record<string, DayAttendance>) {
@@ -215,7 +226,7 @@ function blankStaff() {
   salaryEffectiveMonth.value = currentPeriod()
   Object.assign(staffForm, {
     name: '', phone: '', designation: '', pay_type: 'monthly' as StaffPayType,
-    monthly_amount: 0, bank: '', acno: '', ifsc: '', acname: '', is_active: true, joining_date: '', leaving_date: '',
+    monthly_amount: 0, duty_hours_per_day: 8, bank: '', acno: '', ifsc: '', acname: '', is_active: true, joining_date: '', leaving_date: '',
   })
 }
 
@@ -266,7 +277,9 @@ function openEditStaff(s: Staff) {
   salaryEffectiveMonth.value = currentPeriod()
   Object.assign(staffForm, {
     name: s.name, phone: s.phone, designation: s.designation, pay_type: s.pay_type,
-    monthly_amount: staffSalaryForPeriod(s, currentPeriod()), bank: s.bank, acno: s.acno, ifsc: s.ifsc,
+    monthly_amount: staffSalaryForPeriod(s, currentPeriod()),
+    duty_hours_per_day: staffDutyHours(s),
+    bank: s.bank, acno: s.acno, ifsc: s.ifsc,
     acname: s.acname, is_active: s.is_active, joining_date: s.joining_date || '', leaving_date: s.leaving_date || '',
   })
   showStaffModal.value = true
@@ -286,6 +299,7 @@ async function saveStaff() {
     designation: staffForm.designation.trim(),
     pay_type: staffForm.pay_type,
     monthly_amount,
+    duty_hours_per_day: staffDutyHours(staffForm),
     bank: staffForm.bank.trim(),
     acno: staffForm.acno.trim(),
     ifsc: staffForm.ifsc.trim().toUpperCase(),
@@ -380,7 +394,7 @@ function isBulkDaySelected(day: string) {
 async function bulkPresentOneDay(day: string) {
   if (!canEditAttendance.value) return
   if (currentRun.value?.status === 'paid') return alert('Month already paid.')
-  if (!confirm(`Din ${Number(day)} — sab staff PRESENT (8 hr) mark karein?`)) return
+  if (!confirm(`Din ${Number(day)} — sab staff PRESENT mark karein? 8h staff = 8 hr, 12h staff = 12 hr.`)) return
   const res = await store.bulkMarkDays(period.value, [day], 'full')
   if (res && 'error' in res) alert(res.error)
 }
@@ -400,7 +414,7 @@ async function bulkMarkSelected(preset: 'full' | 'holiday' | 'sunday') {
   if (!days.length) return alert('Pehle upar se din select karein (tap on date).')
   const label =
     preset === 'full'
-      ? 'SAB PRESENT (8 hr)'
+      ? 'SAB PRESENT (8h staff 8 hr, 12h staff 12 hr)'
       : preset === 'holiday'
         ? 'FACTORY HOLIDAY (pehle se fed duty/OT same rahenge)'
         : 'WEEKLY OFF / Sunday (pehle se fed duty/OT same rahenge)'
@@ -456,8 +470,9 @@ async function applyStaffDayPreset(preset: 'full' | 'absent' | 'holiday' | 'sund
     if (!confirm(`${dayActionStaffName.value} — din ${Number(day)} clear karein?`)) return
     delete hours[day]
   } else {
+    const dayLen = staffDutyHours(staff)
     const labels: Record<string, string> = {
-      full: 'PRESENT (8 hr)',
+      full: `PRESENT (${dayLen} hr)`,
       absent: 'ABSENT',
       holiday: 'HOLIDAY (paid)',
       sunday: 'WEEKLY OFF (paid)',
@@ -466,7 +481,7 @@ async function applyStaffDayPreset(preset: 'full' | 'absent' | 'holiday' | 'sund
     hours[day] =
       preset === 'holiday' || preset === 'sunday'
         ? applyDayPresetPreservingHours(hours[day], preset)
-        : { ...dayFromPreset(preset) }
+        : { ...dayFromPreset(preset, dayLen) }
   }
 
   const res = await store.updateRunLine(period.value, staffId, { day_hours: hours })
@@ -504,7 +519,7 @@ function openDayModal(staffId: string, day: string) {
 }
 
 function applyDayPreset(preset: 'full' | 'half' | 'absent' | 'leave') {
-  Object.assign(dayForm, dayFromPreset(preset))
+  Object.assign(dayForm, dayFromPreset(preset, dayModalDayHours.value))
 }
 
 async function saveDayModal() {
@@ -523,7 +538,11 @@ async function saveDayModal() {
       kind: sunday || dayForm.kind === 'sunday' ? 'sunday' : 'holiday',
     }
   } else {
-    const duty = dayForm.duty_hours === null ? null : Math.max(0, Number(dayForm.duty_hours) || 0)
+    const dayLen = dayModalDayHours.value
+    const duty =
+      dayForm.duty_hours === null
+        ? null
+        : Math.min(dayLen, Math.max(0, Number(dayForm.duty_hours) || 0))
     hours[dayKey] = {
       duty_hours: duty,
       off_paid: dayForm.off_paid,
@@ -595,8 +614,9 @@ function lineActualDuty(line: {
   return (line.total_duty_hours ?? 0) + (line.total_ot_hours ?? 0)
 }
 
-function lineDutyDiff(line: { actual_duty_hours?: number; total_duty_hours?: number }) {
-  return lineActualDuty(line) - monthExpectedDuty.value
+function lineDutyDiff(line: { actual_duty_hours?: number; total_duty_hours?: number; expected_duty_hours?: number }) {
+  const expected = line.expected_duty_hours ?? monthExpectedDuty.value
+  return lineActualDuty(line) - expected
 }
 
 async function calculateSalary() {
@@ -932,6 +952,7 @@ onMounted(async () => {
           <div class="text-xs text-slate-500 mt-1">
             {{ s.designation || '—' }} ·
             <span class="font-semibold">{{ s.pay_type === 'monthly' ? 'Monthly' : 'Daily wage' }}</span>
+            · {{ staffDutyHours(s) }}h day
             · ₹{{ staffSalaryForPeriod(s, currentPeriod()).toLocaleString('en-IN') }}/mo
             <span v-if="staffSalaryHistory(s).length > 1" class="text-slate-400">(revised)</span>
           </div>
@@ -1162,10 +1183,10 @@ onMounted(async () => {
                   v-if="canEditAttendance && isStaffEmployedOnDay(s, selYear, selMonth, d)"
                   type="button"
                   class="min-w-8 h-8 px-0.5 rounded text-[9px] font-bold flex items-center justify-center"
-                  :class="dayCellClass(dayFor(s.id, d))"
+                  :class="dayCellClass(dayFor(s.id, d), staffDutyHours(s))"
                   @click="openDayActionMenu(s.id, d)"
                 >
-                  {{ dayCellLabel(dayFor(s.id, d)) }}
+                  {{ dayCellLabel(dayFor(s.id, d), staffDutyHours(s)) }}
                 </button>
                 <span
                   v-else-if="!isStaffEmployedOnDay(s, selYear, selMonth, d)"
@@ -1177,9 +1198,9 @@ onMounted(async () => {
                 <span
                   v-else
                   class="min-w-8 h-8 px-0.5 rounded text-[9px] font-bold flex items-center justify-center"
-                  :class="dayCellClass(dayFor(s.id, d))"
+                  :class="dayCellClass(dayFor(s.id, d), staffDutyHours(s))"
                 >
-                  {{ dayCellLabel(dayFor(s.id, d)) }}
+                  {{ dayCellLabel(dayFor(s.id, d), staffDutyHours(s)) }}
                 </span>
               </td>
             </tr>
@@ -1276,7 +1297,7 @@ onMounted(async () => {
             <div>
               <h3 class="text-sm font-bold text-navy">Duty hours summary</h3>
               <p class="text-[11px] text-slate-500 mt-0.5">
-                Expected = poora month − Sunday − holiday ({{ monthWorkingDays }} din × {{ PAYROLL_HOURS_PER_DAY }}h = {{ monthExpectedDuty }}h) — joining date se farak nahi.
+                Expected = poora month − Sunday − holiday ({{ monthWorkingDays }} din). 8h staff × 8, 12h staff × 12. Joining date se farak nahi.
                 Actual = duty + OT (jo feed kiya). Sun/Hol pay alag checkbox se.
               </p>
             </div>
@@ -1304,7 +1325,7 @@ onMounted(async () => {
               <thead class="bg-slate-50 text-xs text-slate-500 uppercase">
                 <tr>
                   <th class="text-left px-2 py-1.5">Staff</th>
-                  <th class="text-right px-2 py-1.5" title="Poora month − Sunday − holiday × 8h">Expected h</th>
+                  <th class="text-right px-2 py-1.5" title="Working days × staff day (8h or 12h)">Expected h</th>
                   <th class="text-right px-2 py-1.5" title="Duty + OT jo feed kiya">Actual (duty+OT)</th>
                   <th class="text-right px-2 py-1.5" title="Actual − Expected">Diff</th>
                   <th class="text-right px-2 py-1.5">OT h</th>
@@ -1320,7 +1341,7 @@ onMounted(async () => {
                   class="border-t border-slate-100"
                 >
                   <td class="px-2 py-1.5 font-semibold">{{ line.staff_name }}</td>
-                  <td class="px-2 py-1.5 text-right tabular-nums font-mono text-slate-600">{{ monthExpectedDuty }}</td>
+                  <td class="px-2 py-1.5 text-right tabular-nums font-mono text-slate-600">{{ line.expected_duty_hours ?? monthExpectedDuty }}</td>
                   <td class="px-2 py-1.5 text-right tabular-nums font-mono font-semibold">{{ lineActualDuty(line) }}</td>
                   <td
                     class="px-2 py-1.5 text-right tabular-nums font-mono text-xs font-semibold"
@@ -1334,7 +1355,7 @@ onMounted(async () => {
                     <span
                       class="text-[10px] font-bold px-1.5 py-0.5 rounded"
                       :class="line.duty_complete ? 'bg-sky-50 text-sky-800' : 'bg-slate-100 text-slate-500'"
-                      :title="line.duty_complete ? 'Har working day 8h' : 'Kuch din incomplete / blank / absent'"
+                      :title="line.duty_complete ? 'Har working day poori duty' : 'Kuch din incomplete / blank / absent'"
                     >
                       {{ line.duty_complete ? 'Yes' : 'No' }}
                     </span>
@@ -1362,7 +1383,7 @@ onMounted(async () => {
                 <tr class="border-t-2 border-slate-200 bg-slate-50 font-semibold">
                   <td class="px-2 py-1.5">Total</td>
                   <td class="px-2 py-1.5 text-right tabular-nums font-mono text-slate-600">
-                    {{ monthExpectedDuty * sortedSalaryLines.length }}
+                    {{ sortedSalaryLines.reduce((s, l) => s + (l.expected_duty_hours ?? monthExpectedDuty), 0) }}
                   </td>
                   <td class="px-2 py-1.5 text-right tabular-nums font-mono">
                     {{ sortedSalaryLines.reduce((s, l) => s + lineActualDuty(l), 0) }}
@@ -1755,10 +1776,21 @@ onMounted(async () => {
           </select>
         </div>
         <div>
+          <label class="pp-label">Working day</label>
+          <select v-model.number="staffForm.duty_hours_per_day" class="pp-input">
+            <option :value="8">8 hours — normal duty 8h</option>
+            <option :value="12">12 hours — normal duty 12h tak</option>
+          </select>
+          <p class="text-xs text-slate-500 mt-1">
+            12h day pe 12 ghante tak normal duty hai, OT nahi. Kam hours off-duty. 12 se upar OT box me likho.
+          </p>
+        </div>
+        <div>
           <label class="pp-label">{{ staffForm.pay_type === 'daily_wage' ? 'Monthly equivalent (÷ month days)' : 'Monthly salary' }} ₹</label>
           <input v-model.number="staffForm.monthly_amount" type="number" min="0" class="pp-input" />
-          <p v-if="staffForm.pay_type === 'daily_wage' && staffForm.monthly_amount > 0" class="text-xs text-emerald-700 mt-1">
-            Daily ₹{{ wagePreview.daily_wage }} · Hourly ₹{{ wagePreview.hourly_wage }} (rounded up)
+          <p v-if="staffForm.monthly_amount > 0" class="text-xs text-emerald-700 mt-1">
+            Daily ₹{{ wagePreview.daily_wage }} · Hourly ₹{{ wagePreview.hourly_wage }}
+            ({{ staffDutyHours(staffForm) }}h day — OT aur short duty isi rate se)
           </p>
         </div>
         <div v-if="editingStaffId">
@@ -1866,7 +1898,7 @@ onMounted(async () => {
         </template>
         <template v-else>
           <button type="button" class="pp-btn pp-btn-primary w-full justify-center" @click="applyStaffDayPreset('full')">
-            ✓ Present — 8 hr duty
+            ✓ Present — {{ staffDutyHours(periodStaff.find((s) => s.id === dayActionStaffId) || null) }} hr duty
           </button>
           <button type="button" class="pp-btn pp-btn-ghost w-full justify-center border-rose-200 text-rose-700" @click="applyStaffDayPreset('absent')">
             ✗ Absent
@@ -1898,24 +1930,24 @@ onMounted(async () => {
           Sunday / Holiday — normal duty band. Sirf OT daalo (rest pay + OT).
         </p>
         <div v-if="!dayModalOtOnly" class="flex flex-wrap gap-2">
-          <button type="button" class="pp-btn pp-btn-ghost !py-1.5 text-xs" @click="applyDayPreset('full')">Full 8h</button>
-          <button type="button" class="pp-btn pp-btn-ghost !py-1.5 text-xs" @click="applyDayPreset('half')">Half 4h</button>
+          <button type="button" class="pp-btn pp-btn-ghost !py-1.5 text-xs" @click="applyDayPreset('full')">Full {{ dayModalDayHours }}h</button>
+          <button type="button" class="pp-btn pp-btn-ghost !py-1.5 text-xs" @click="applyDayPreset('half')">Half {{ dayModalDayHours / 2 }}h</button>
           <button type="button" class="pp-btn pp-btn-ghost !py-1.5 text-xs" @click="applyDayPreset('absent')">Absent</button>
           <button type="button" class="pp-btn pp-btn-ghost !py-1.5 text-xs" @click="applyDayPreset('leave')">Leave (paid)</button>
         </div>
 
         <div v-if="!dayModalOtOnly">
-          <label class="pp-label">Duty hours (0–{{ PAYROLL_HOURS_PER_DAY }}+ / A=Absent)</label>
+          <label class="pp-label">Duty hours (0–{{ dayModalDayHours }})</label>
           <input
             v-model.number="dayForm.duty_hours"
             type="number"
             min="0"
-            max="16"
+            :max="dayModalDayHours"
             step="0.5"
             class="pp-input text-lg font-bold"
             placeholder="e.g. 6"
           />
-          <p class="text-xs text-slate-500 mt-1">8 ghante standard din — jitni duty, utna yahan. Keyboard feed me A = Absent.</p>
+          <p class="text-xs text-slate-500 mt-1">{{ dayModalDayHours }} ghante tak normal duty. Kam ho to off-duty. Usse zyada OT box me.</p>
         </div>
 
         <div
@@ -1925,7 +1957,7 @@ onMounted(async () => {
           <div class="text-sm">
             <span class="text-slate-500">Off duty (auto):</span>
             <strong class="text-navy ml-1">{{ dayModalOffHours }} hr</strong>
-            <span class="text-slate-400 text-xs ml-1">({{ PAYROLL_HOURS_PER_DAY }} − {{ dayForm.duty_hours }})</span>
+            <span class="text-slate-400 text-xs ml-1">({{ dayModalDayHours }} − {{ dayForm.duty_hours }})</span>
           </div>
           <label class="flex items-center gap-3 cursor-pointer">
             <input v-model="dayForm.off_paid" type="checkbox" class="w-5 h-5" />
@@ -1944,7 +1976,7 @@ onMounted(async () => {
             min="0"
             step="0.5"
             class="pp-input"
-            :placeholder="dayModalOtOnly ? 'Sirf OT' : 'Extra beyond 8 hr day'"
+            :placeholder="dayModalOtOnly ? 'Sirf OT' : `Extra beyond ${dayModalDayHours} hr day`"
           />
           <p class="text-xs text-emerald-700 mt-1">OT hamesha paid — hourly rate se.</p>
         </div>

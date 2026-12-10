@@ -289,15 +289,15 @@ export interface DashboardTodo extends BaseRecord {
 export type StaffPayType = 'monthly' | 'daily_wage'
 export type AttendanceMark = 'P' | 'A' | 'H' | 'L'
 
-/** Per-day hours: duty (0–8+), off-duty below 8 hr paid/unpaid, overtime. */
+/** Per-day hours: duty up to the staff day (8 or 12), off-duty below that, overtime after. */
 export type DayAttendanceKind = 'work' | 'holiday' | 'sunday' | 'leave' | 'absent'
 
 export interface DayAttendance {
-  /** Hours on duty; null = day not marked. */
+  /** Hours on duty; null = day not marked. Normal duty can be up to the staff working day (8 or 12). */
   duty_hours: number | null
-  /** Off-duty hours (8 − duty) — paid or unpaid. */
+  /** Off-duty hours (working day − duty) — paid or unpaid. */
   off_paid: boolean
-  /** Overtime hours (beyond 8 hr day). */
+  /** Overtime hours beyond the staff working day. */
   ot_hours: number
   kind?: DayAttendanceKind
 }
@@ -331,6 +331,8 @@ export interface Staff extends BaseRecord {
   salary_history?: StaffSalaryEntry[]
   daily_wage: number
   hourly_wage: number
+  /** Normal working day length. 12 means duty up to 12h is regular, not OT. Default 8. */
+  duty_hours_per_day?: 8 | 12
   bank: string
   acno: string
   ifsc: string
@@ -397,6 +399,8 @@ export interface PayrollLine {
   monthly_amount: number
   daily_wage: number
   hourly_wage: number
+  /** Snapshot of staff working-day length used for this line (8 or 12). */
+  duty_hours_per_day?: 8 | 12
   /** Day key "01".."31" → hour breakdown */
   day_hours: Record<string, DayAttendance>
   /** @deprecated legacy marks — migrated to day_hours on load */
@@ -410,13 +414,13 @@ export interface PayrollLine {
   total_ot_hours: number
   total_paid_hours: number
   /**
-   * Full-month expected duty hours after removing Sundays + holidays (×8).
+   * Full-month expected duty hours after removing Sundays + holidays (× staff day).
    * Ignores joining/leaving — same calendar target for the month.
    */
   expected_duty_hours?: number
   /** Actual hours fed this month (duty + OT). */
   actual_duty_hours?: number
-  /** Informational: every employed working day has full 8h duty. */
+  /** Informational: every employed working day has a full duty day (8h or 12h). */
   duty_complete?: boolean
   /**
    * User choice: grant Sunday / holiday rest pay for this staff.

@@ -59,14 +59,15 @@ export function buildPayslipDayRows(line: PayrollLine, year: number, month: numb
   const hours = normalizeDayHours(line)
   const dim = daysInMonth(year, month)
   const rows: PayslipDayRow[] = []
-  const staffWage = { hourly_wage: line.hourly_wage }
+  const staffWage = { hourly_wage: line.hourly_wage, duty_hours_per_day: line.duty_hours_per_day }
   const grantPaidOffs = line.grant_paid_offs !== false
+  const dayLen = line.duty_hours_per_day === 12 ? 12 : 8
 
   for (let d = 1; d <= dim; d++) {
     const dayKey = String(d).padStart(2, '0')
     const day = hours[dayKey]
     if (!day || day.duty_hours === null) continue
-    rows.push(buildOneDayRow(dayKey, day, year, month, staffWage, grantPaidOffs))
+    rows.push(buildOneDayRow(dayKey, day, year, month, staffWage, grantPaidOffs, dayLen))
   }
   return rows
 }
@@ -75,6 +76,7 @@ function dayStatusLabel(
   day: DayAttendance,
   b: ReturnType<typeof breakdownDay>,
   grantPaidOffs: boolean,
+  hoursPerDay = 8,
 ): string {
   if (day.kind === 'holiday') {
     if (dayHasFedHours(day)) return 'Holiday work'
@@ -89,7 +91,7 @@ function dayStatusLabel(
   if (day.duty_hours === 0 && day.off_paid) return grantPaidOffs ? 'Paid off' : 'Off (no pay)'
   if (b.unpaid > 0) return 'Partial'
   if (b.ot > 0) return 'Full+OT'
-  if ((day.duty_hours ?? 0) >= 8) return 'Full'
+  if ((day.duty_hours ?? 0) >= hoursPerDay) return 'Full'
   return 'Work'
 }
 
@@ -110,15 +112,16 @@ function buildOneDayRow(
   day: DayAttendance,
   year: number,
   month: number,
-  staffWage: { hourly_wage: number },
+  staffWage: { hourly_wage: number; duty_hours_per_day?: 8 | 12 },
   grantPaidOffs: boolean,
+  hoursPerDay = 8,
 ): PayslipDayRow {
-  const b = breakdownDay(day, { grantPaidOffs })
+  const b = breakdownDay(day, { grantPaidOffs, hoursPerDay })
   return {
     dayKey,
     weekday: weekdayShort(year, month, dayKey),
     sunHol: sunHolLabel(day, year, month, dayKey),
-    status: dayStatusLabel(day, b, grantPaidOffs),
+    status: dayStatusLabel(day, b, grantPaidOffs, hoursPerDay),
     duty: b.duty,
     offUnpaid: b.unpaid,
     ot: b.ot,

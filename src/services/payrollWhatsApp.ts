@@ -14,11 +14,12 @@ export function formatDayHoursLine(
   day: DayAttendance | undefined,
   year: number,
   month: number,
+  hoursPerDay = 8,
 ): string | null {
   if (!day || day.duty_hours === null) return null
 
   const label = `${dayKey} ${weekdayShort(year, month, dayKey)}`
-  const b = breakdownDay(day)
+  const b = breakdownDay(day, { hoursPerDay })
 
   if (day.kind === 'holiday') return `${label}: Holiday (${b.paid}h paid)`
   if (day.kind === 'sunday') return `${label}: Sunday (${b.paid}h paid)`
@@ -49,11 +50,12 @@ export function generateStaffHoursMessage(
 ): string {
   const hours = normalizeDayHours(line)
   const dim = daysInMonth(year, month)
+  const dayLen = line.duty_hours_per_day === 12 ? 12 : 8
   const dayLines: string[] = []
 
   for (let d = 1; d <= dim; d++) {
     const key = String(d).padStart(2, '0')
-    const row = formatDayHoursLine(key, hours[key], year, month)
+    const row = formatDayHoursLine(key, hours[key], year, month, dayLen)
     if (row) dayLines.push(row)
   }
 
