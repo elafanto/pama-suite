@@ -330,6 +330,23 @@ export function buildEwayJson(invoices: Invoice[], firm: Firm, partyLookup?: Par
   return { version: '1.0.0621', billLists }
 }
 
+function saveEwayFile(json: { billLists: unknown[] }, filename: string) {
+  const blob = new Blob([JSON.stringify(json, null, 2)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 5000)
+}
+
+function ewayFileStamp() {
+  const n = new Date()
+  return `${n.toISOString().slice(0, 10)}_${n.toTimeString().slice(0, 8).replace(/:/g, '-')}`
+}
+
 export function downloadEwayJson(invoices: Invoice[], firm: Firm, partyLookup?: PartyLookup) {
   if (!invoices.length) throw new Error('Koi bill select nahi')
   if (!firm) throw new Error('Active firm set karein')
@@ -339,15 +356,36 @@ export function downloadEwayJson(invoices: Invoice[], firm: Firm, partyLookup?: 
   const json = buildEwayJson(invoices, firm, partyLookup)
   if (!json.billLists.length) throw new Error('Valid bills nahi mili')
 
-  const blob = new Blob([JSON.stringify(json, null, 2)], { type: 'application/json' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  const n = new Date()
-  a.download = `EWayBill_${n.toISOString().slice(0, 10)}_${n.toTimeString().slice(0, 8).replace(/:/g, '-')}.json`
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 5000)
+  saveEwayFile(json, `EWayBill_${ewayFileStamp()}.json`)
   return json.billLists.length
+}
+
+/** One NIC file: every valid selected bill in billLists. Bad bills are skipped, not blocking the rest. */
+export function downloadCombinedEwayJson(
+  invoices: Invoice[],
+  firm: Firm,
+  partyLookup?: PartyLookup,
+): { count: number; skipped: string[] } {
+  if (!invoices.length) throw new Error('Koi bill select nahi')
+  if (!firm) throw new Error('Active firm set karein')
+
+  const valid: Invoice[] = []
+  const skipped: string[] = []
+  for (const inv of invoices) {
+    if (!getEwayEligibility(inv).show) {
+      skipped.push(`${inv.bill_no}: is document par E-Way nahi banta`)
+      continue
+    }
+    const errs = validateEwayInvoice(inv, firm, partyLookup)
+    if (errs.length) {
+      skipped.push(errs[0])
+      continue
+    }
+    valid.push(inv)
+  }
+  if (!valid.length) throw new Error(skipped.slice(0, 8).join('\n') || 'Koi valid bill nahi')
+
+  const json = buildEwayJson(valid, firm, partyLookup)
+  saveEwayFile(json, `EWayBill_Combined_${ewayFileStamp()}.json`)
+  return { count: json.billLists.length, skipped }
 }

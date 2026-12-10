@@ -19,7 +19,7 @@ import {
 } from '@/services/gst'
 import { numberToWords } from '@/services/numberToWords'
 import { openStatementPrint } from '@/services/billingStatements'
-import { getEwayEligibility, downloadEwayJson } from '@/services/ewayBill'
+import { getEwayEligibility, downloadEwayJson, downloadCombinedEwayJson } from '@/services/ewayBill'
 import { downloadInvoicePdf, bulkDownloadInvoicePdf, INVOICE_PDF_COPY_OPTIONS, type InvoicePdfCopy } from '@/services/invoicePdf'
 import { downloadReceiptPdf } from '@/services/receiptPdf'
 import { resolveFirmSignature } from '@/services/firmSignature'
@@ -880,14 +880,36 @@ function ewayLevelLabel(b: Invoice) {
   return '—'
 }
 
+function alertCombinedEway(result: { count: number; skipped: string[] }) {
+  const skip = result.skipped.length
+    ? `\n\n${result.skipped.length} bill file me nahi gayi:\n${result.skipped.slice(0, 8).join('\n')}`
+    : ''
+  alert(
+    `${result.count} E-Way bills ek JSON me combine ho gayi.\n`
+    + 'Ek baar upload: ewaybillgst.gov.in → Generate Bulk — saari ek saath nikal jayengi.'
+    + skip,
+  )
+}
+
 function downloadSelectedEwayJson() {
   const firm = firmStore.activeFirm
   if (!firm) return alert('Active firm set karein')
   const selected = ewayCandidates.value.filter((b) => ewaySelected.value.includes(b.id))
   if (!selected.length) return alert('Kam se kam ek bill select karein')
   try {
-    const n = downloadEwayJson(selected, firm, partyLookup)
-    alert(`${n} E-Way bill JSON download ho gaya. Upload: ewaybillgst.gov.in → Generate Bulk`)
+    alertCombinedEway(downloadCombinedEwayJson(selected, firm, partyLookup))
+  } catch (e: any) {
+    alert(e.message || 'E-Way JSON failed')
+  }
+}
+
+function downloadHistoryCombinedEway() {
+  const firm = firmStore.activeFirm
+  if (!firm) return alert('Active firm set karein')
+  const selected = invoiceStore.list.filter((b) => selectedHistoryIds.value.includes(b.id))
+  if (!selected.length) return alert('Kam se kam ek bill select karein')
+  try {
+    alertCombinedEway(downloadCombinedEwayJson(selected, firm, partyLookup))
   } catch (e: any) {
     alert(e.message || 'E-Way JSON failed')
   }
@@ -2411,6 +2433,13 @@ onMounted(async () => {
         >📥 Bulk PDF ({{ selectedHistoryIds.length }})</button>
         <button
           v-if="selectedHistoryIds.length"
+          type="button"
+          class="pp-btn pp-btn-ghost !text-xs"
+          title="Selected bills ka ek hi E-Way JSON — NIC pe ek baar upload"
+          @click="downloadHistoryCombinedEway"
+        >Combine E-Way JSON ({{ selectedHistoryIds.length }})</button>
+        <button
+          v-if="selectedHistoryIds.length"
           class="pp-btn pp-btn-danger !text-xs"
           @click="bulkCancelHistory"
         >✕ Cancel {{ selectedHistoryIds.length }} selected</button>
@@ -2607,13 +2636,14 @@ onMounted(async () => {
         <h2 class="font-bold text-navy mb-2">🚚 E-Way Bill JSON (NIC Bulk Upload)</h2>
         <p class="text-sm text-slate-500 mb-4">
           Naya bill: <strong>New Bill → Save Bill + E-Way JSON</strong> (ek bill, ek JSON).
-          Purane bills ke liye yahan se select karke bulk download karein.
-          Upload: <strong>ewaybillgst.gov.in → Generate Bulk</strong>
+          Purane bills select karke <strong>Combine JSON</strong> dabao — saari bills ek file.
+          Upload ek baar: <strong>ewaybillgst.gov.in → Generate Bulk</strong> — saare E-Way ek saath nikalenge.
         </p>
         <div class="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-3 mb-4 space-y-1">
           <div><strong>₹50,000 se kam:</strong> same state aur inter-state dono pe E-Way JSON optional hai — select karke download karo.</div>
           <div><strong>₹50,000 ya usse zyada:</strong> E-Way zaroori (Required).</div>
-          <div>Transport details (vehicle, distance, LR) bill me bharein — JSON me jayenge.</div>
+          <div>Combine JSON = selected bills ek file. Galat bill skip ho jayegi, baaki upload ho jayengi.</div>
+          <div>Vehicle, distance, LR bill me bharein — JSON me jayenge.</div>
         </div>
         <div class="flex flex-wrap gap-3 items-end mb-4">
           <div>
@@ -2624,7 +2654,9 @@ onMounted(async () => {
             <label class="pp-label">To Date</label>
             <input v-model="ewayTo" type="date" class="pp-input !w-40" />
           </div>
-          <button type="button" class="pp-btn pp-btn-primary" @click="downloadSelectedEwayJson">📥 Download NIC JSON</button>
+          <button type="button" class="pp-btn pp-btn-primary" :disabled="!ewaySelected.length" @click="downloadSelectedEwayJson">
+            Combine JSON ({{ ewaySelected.length }})
+          </button>
         </div>
         <div class="overflow-x-auto">
           <table class="w-full text-sm">

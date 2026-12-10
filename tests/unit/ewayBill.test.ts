@@ -58,6 +58,16 @@ describe('getEwayEligibility', () => {
 })
 
 describe('buildEwayJson job work challan', () => {
+  it('puts multiple bills in one billLists for a single NIC upload', () => {
+    const json = buildEwayJson([
+      makeInv({ id: 'a', bill_no: 'INV-1' }),
+      makeInv({ id: 'b', bill_no: 'INV-2', grand_total: 900 }),
+    ], firm)
+    expect(json.billLists).toHaveLength(2)
+    expect(json.billLists.map((b) => b.docNo)).toEqual(['INV-1', 'INV-2'])
+    expect(json.version).toBe('1.0.0621')
+  })
+
   it('sets NIC docType CHL and subSupplyType 4', () => {
     const json = buildEwayJson([makeInv({ doc_type: 'DELIVERY_CHALLAN', bill_no: 'DC-0001' })], firm)
     expect(json.billLists[0].docType).toBe('CHL')
