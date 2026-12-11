@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useInvoiceStore } from '@/stores/invoices'
 import { usePartyStore } from '@/stores/parties'
 import { useItemStore } from '@/stores/items'
@@ -11,7 +11,7 @@ import {
   filterInvoices, gstrB2B, gstrB2C, gstrHsnSummary, outstandingAging,
   cashBookFromVouchers, ewayInvoices, itemSalesReport, getStateName, getStateCode,
 } from '@/services/reports'
-import { downloadGstrOfflineExcel, downloadGstrOfflineJson, periodMonthBounds } from '@/services/gstrExport'
+import { downloadGstrOfflineExcel, downloadGstrOfflineJson, periodMonthBounds, previewGstr1Json, type GstrJsonReview } from '@/services/gstrExport'
 import { gstr1PortalJsonFromExcel, downloadJsonFile, periodToGstrFp } from '@/services/gstrJson'
 import {
   buildSalesPurchaseSummary,
@@ -29,6 +29,9 @@ const tab = ref<'sales' | 'b2b' | 'b2c' | 'hsn' | 'items' | 'outstanding' | 'cas
 const from = ref('')
 const to = ref('')
 const gstrMonth = ref(new Date().toISOString().slice(0, 7))
+const gstrJsonReview = ref<GstrJsonReview | null>(null)
+const gstrJsonReviewError = ref('')
+const gstrJsonChecking = ref(false)
 const salesPreset = ref<SalesPurchasePeriodPreset>('this_fy')
 const salesMonth = ref(new Date().toISOString().slice(0, 7))
 const salesView = ref<'month' | 'year' | 'register'>('month')
@@ -300,13 +303,38 @@ async function exportGstrOffline() {
   gstrCountsAlert(`Excel (${res.usedOfficialTemplate ? 'official V2.2 template' : 'V2.2 sheets'})`, res.file, res.counts, res.docsSummary)
 }
 
+async function checkGstrJson() {
+  gstrJsonChecking.value = true
+  gstrJsonReview.value = null
+  gstrJsonReviewError.value = ''
+  try {
+    const res = await previewGstr1Json({
+      firmId: firmStore.activeFirmId,
+      period: gstrMonth.value,
+      gstin: firmStore.activeFirm?.gst || '',
+    })
+    if ('error' in res) {
+      gstrJsonReviewError.value = res.error
+      return
+    }
+    gstrJsonReview.value = res
+  } catch (e: any) {
+    gstrJsonReviewError.value = e?.message || 'JSON check fail'
+  } finally {
+    gstrJsonChecking.value = false
+  }
+}
+
 async function exportGstrJson() {
+  if (!gstrJsonReview.value?.ok) return
   const res = await downloadGstrOfflineJson({
     firmId: firmStore.activeFirmId,
     period: gstrMonth.value,
     gstin: firmStore.activeFirm?.gst || '',
   })
   if (!res.ok) {
+    await checkGstrJson()
+    if (!gstrJsonReview.value?.ok) return
     alert(res.error)
     return
   }
@@ -315,6 +343,11 @@ async function exportGstrJson() {
   to.value = bounds.to
   gstrCountsAlert('JSON (GST portal format)', res.file, res.counts, res.docsSummary)
 }
+
+watch(gstrMonth, () => {
+  gstrJsonReview.value = null
+  gstrJsonReviewError.value = ''
+})
 
 /** Convert an already-downloaded GSTR-1 V2.2 Excel into portal JSON. */
 async function convertGstrExcelToJson(ev: Event) {
@@ -354,8 +387,8 @@ async function convertGstrExcelToJson(ev: Event) {
         <button class="pp-btn pp-btn-primary !py-2" type="button" @click="exportGstrOffline">
           📥 GSTR-1 Excel (V2.2)
         </button>
-        <button class="pp-btn pp-btn-ghost !py-2" type="button" @click="exportGstrJson">
-          📄 GSTR-1 JSON
+        <button class="pp-btn pp-btn-ghost !py-2" type="button" :disabled="gstrJsonChecking" @click="checkGstrJson">
+          {{ gstrJsonChecking ? 'Checking…' : '📄 GSTR-1 JSON' }}
         </button>
         <label class="pp-btn pp-btn-ghost !py-2 cursor-pointer">
           Excel → JSON
@@ -365,6 +398,33 @@ async function convertGstrExcelToJson(ev: Event) {
         <div><label class="pp-label">To</label><input v-model="to" type="date" class="pp-input !w-36" @change="salesPreset = 'custom'" /></div>
       </div>
     </header>
+
+    <div v-if="gstrJsonReview || gstrJsonReviewError" class="pp-card p-4 mb-4 space-y-2 text-sm">
+      <h2 class="font-bold text-navy">GSTR-1 JSON check — {{ gstrMonth }}</h2>
+      <p v-if="gstrJsonReviewError" class="text-red-700 whitespace-pre-wrap">{{ gstrJsonReviewError }}</p>
+      <template v-else-if="gstrJsonReview">
+        <p v-if="gstrJsonReview.ok">
+          <strong>{{ gstrJsonReview.included }}</strong> bill JSON me jayegi.
+        </p>
+        <p v-else>
+          File nahi banegi.
+          <span v-if="gstrJsonReview.blocked.length"> {{ gstrJsonReview.blocked.length }} bill ki wajah se. {{ gstrJsonReview.included }} bill theek hain, lekin file tabhi niklegi jab sab theek ho.</span>
+          <span v-else> Neeche wala check fail hai.</span>
+        </p>
+        <ul class="space-y-1">
+          <li v-for="check in gstrJsonReview.checks" :key="check.label" :class="check.ok ? 'text-emerald-800' : 'text-red-700'">
+            {{ check.ok ? 'OK' : 'RUKA' }} — {{ check.label }}: {{ check.detail }}
+          </li>
+        </ul>
+        <ul v-if="gstrJsonReview.blocked.length" class="text-red-800 text-xs space-y-1">
+          <li v-for="row in gstrJsonReview.blocked" :key="row.billNo"><strong>{{ row.billNo }}</strong>: {{ row.reason }}</li>
+        </ul>
+        <button v-if="gstrJsonReview.ok" class="pp-btn pp-btn-primary !py-2" type="button" @click="exportGstrJson">
+          JSON file download
+        </button>
+        <p v-else class="text-red-700 font-semibold">File download nahi hogi. Pehle upar wali bills theek karo.</p>
+      </template>
+    </div>
 
     <div class="flex flex-wrap gap-1 mb-4 border-b border-slate-200 pb-2">
       <button v-for="t in [

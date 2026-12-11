@@ -55,6 +55,18 @@ describe('getEwayEligibility', () => {
     expect(el.level).toBe('suggested')
     expect(el.autoSelect).toBe(false)
   })
+
+  it('does not auto-select inter-state bills under 50000', () => {
+    const el = getEwayEligibility(makeInv({ grand_total: 12000, gst_type: 'inter' }))
+    expect(el.show).toBe(true)
+    expect(el.level).toBe('suggested')
+    expect(el.autoSelect).toBe(false)
+  })
+
+  it('auto-selects both sides at 50000', () => {
+    expect(getEwayEligibility(makeInv({ grand_total: 50000, gst_type: 'inter' })).autoSelect).toBe(true)
+    expect(getEwayEligibility(makeInv({ grand_total: 50000, gst_type: 'intra' })).autoSelect).toBe(true)
+  })
 })
 
 describe('buildEwayJson job work challan', () => {

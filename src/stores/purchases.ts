@@ -23,7 +23,6 @@ import {
 import { usePartyAdvanceStore } from '@/stores/partyAdvances'
 import { planPurchasePaymentClear } from '@/services/paymentReversal'
 import { resolvePaymentClearAction } from '@/services/paymentClear'
-import { isSalesMonthLocked, salesMonthLockMessage, salesPeriodFromDate } from '@/services/salesMonthLock'
 import { movePurchaseBillsToFirm, type MovePurchaseBillsResult } from '@/services/purchaseCorrection'
 import {
   assertPurchaseReelsHaveNoConsumptionHistory,
@@ -55,15 +54,6 @@ export interface RecordPurchasePaymentOpts {
 
 const repo = createRepo<Purchase>(db.purchases)
 const money = (n: number) => Math.round((Number(n) || 0) * 100) / 100
-
-async function assertBooksMonthWritable(firmId: string, ...dates: Array<string | undefined | null>) {
-  const firm = await db.firms.get(firmId)
-  for (const d of dates) {
-    if (isSalesMonthLocked(firm, d)) {
-      throw new Error(salesMonthLockMessage(salesPeriodFromDate(d) || String(d || '')))
-    }
-  }
-}
 
 export const usePurchaseStore = defineStore('purchases', () => {
   const list = ref<Purchase[]>([])
@@ -216,7 +206,6 @@ export const usePurchaseStore = defineStore('purchases', () => {
     const paymentAmount = money(Math.max(0, amount))
     if (paymentAmount <= 0) return
     const payDate = date || new Date().toISOString().slice(0, 10)
-    await assertBooksMonthWritable(existing.firm_id, payDate)
     const mode = opts.mode ?? (onlyBillIds?.length ? 'primary_then_fifo' : 'fifo')
     const excessAction: PaymentExcessAction = opts.excessAction ?? 'advance'
     const settleReason: PaymentSettleReason = opts.settleReason ?? 'round_off'
@@ -359,7 +348,6 @@ export const usePurchaseStore = defineStore('purchases', () => {
       return
     }
 
-    await assertBooksMonthWritable(existing.firm_id, target.date)
     await accounting.deleteVoucherById(target.id)
 
     const parts = parseAllocTag(target.narration || '')

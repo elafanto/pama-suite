@@ -1,11 +1,10 @@
 import * as XLSX from 'xlsx'
 import { db } from '@/data/db'
-import { getStateCode, getStateName, isInterstateGst } from '@/services/gst'
-import { normalizeHsn4 } from '@/services/hsnGst'
+import { getStateCode, getStateName, isGstinChecksumValid, isGstinValid, isInterstateGst, normalizeStateCode } from '@/services/gst'
 import { gstrB2B, gstrB2C } from '@/services/reports'
 import { isInvoiceDocsCancelled, isInvoiceGstrReportable } from '@/services/invoiceStatus'
 import { isCreditOrDebitNote, isDeliveryChallan, isGstrMonthDoc, isTaxInvoiceDoc } from '@/services/invoiceDoc'
-import { buildGstr1PortalJson, downloadJsonFile, periodToGstrFp } from '@/services/gstrJson'
+import { buildGstr1PortalJson, downloadJsonFile, periodToGstrFp, posCodeFromPlace, toPortalDate } from '@/services/gstrJson'
 import type { Invoice, InvoiceItemLine } from '@/types/models'
 
 /** Official GSTR-1 Excel Workbook Template V2.2 sheet names / columns. */
@@ -251,10 +250,11 @@ export function formatGstrInvoiceDate(isoDate: string): string {
 /** GST place of supply: 05-Uttarakhand */
 export function formatPlaceOfSupply(inv: Invoice): string {
   const gst = inv.party_snapshot?.gst || inv.ship?.gstin || ''
-  const code = getStateCode(gst) || inv.ship?.state || inv.party_snapshot?.state || ''
+  const rawState = inv.ship?.state || inv.party_snapshot?.state || ''
+  const code = getStateCode(gst) || normalizeStateCode(rawState)
   const name = getStateName(code)
-  if (!code) return name === 'Unknown' ? '' : name
-  return `${code}-${name}`
+  if (!code) return ''
+  return name === 'Unknown' ? code : `${code}-${name}`
 }
 
 export function toGstrUqc(unit: string | undefined): string {
@@ -264,12 +264,9 @@ export function toGstrUqc(unit: string | undefined): string {
   return `OTH-OTHERS`
 }
 
-/** 4-digit HSN for Table 12 — never emit placeholder "NA" (portal treats as missing). */
+/** Keep 4, 6, or 8 digit HSN. Other lengths stay so JSON can reject them with the bill number. */
 export function exportHsnCode(hsn: string | undefined | null): string {
-  const n4 = normalizeHsn4(hsn)
-  if (n4) return n4
-  const digits = String(hsn ?? '').replace(/\D/g, '')
-  return digits
+  return String(hsn ?? '').replace(/\D/g, '')
 }
 
 type HsnLineTaxable = {
@@ -460,7 +457,7 @@ export function buildGstrB2csExportRows(invoices: Invoice[]): GstrB2csExportRow[
   for (const inv of notes) add(inv, docKind(inv) === 'CREDIT_NOTE' ? -1 : 1)
 
   return [...map.values()]
-    .filter((row) => row.taxableValue > 0)
+    .filter((row) => row.taxableValue !== 0)
     .sort((a, b) => a.placeOfSupply.localeCompare(b.placeOfSupply) || a.rate - b.rate)
 }
 
@@ -573,19 +570,34 @@ function sortBillNos(a: string, b: string): number {
   return a.localeCompare(b, undefined, { numeric: true })
 }
 
-/** Table 13 docs row for one nature — includes soft-deleted as Cancelled. */
-function docsRowForNature(nature: string, docs: Invoice[]): GstrDocsExportRow | null {
+function billSeriesPrefix(billNo: string): string {
+  const s = String(billNo || '').trim()
+  const m = s.match(/^(.*?)(\d+)$/)
+  return (m ? m[1] : s).toUpperCase()
+}
+
+/** Table 13 — one from–to per number prefix. A new prefix starts a new row. */
+function docsRowsForNature(nature: string, docs: Invoice[]): GstrDocsExportRow[] {
   const withNos = docs.filter((i) => String(i.bill_no || '').trim())
-  if (!withNos.length) return null
-  const nos = withNos.map((i) => String(i.bill_no).trim()).sort(sortBillNos)
-  const cancelled = withNos.filter((i) => isInvoiceDocsCancelled(i)).length
-  return {
-    nature,
-    srFrom: nos[0],
-    srTo: nos[nos.length - 1],
-    totalNumber: withNos.length,
-    cancelled,
+  if (!withNos.length) return []
+  const sorted = [...withNos].sort((a, b) => sortBillNos(String(a.bill_no), String(b.bill_no)))
+  const runs: Invoice[][] = []
+  for (const doc of sorted) {
+    const prefix = billSeriesPrefix(doc.bill_no)
+    const last = runs[runs.length - 1]
+    if (!last || billSeriesPrefix(last[0].bill_no) !== prefix) runs.push([doc])
+    else last.push(doc)
   }
+  return runs.map((run) => {
+    const nos = run.map((i) => String(i.bill_no).trim())
+    return {
+      nature,
+      srFrom: nos[0],
+      srTo: nos[nos.length - 1],
+      totalNumber: run.length,
+      cancelled: run.filter((i) => isInvoiceDocsCancelled(i)).length,
+    }
+  })
 }
 
 /**
@@ -594,30 +606,22 @@ function docsRowForNature(nature: string, docs: Invoice[]): GstrDocsExportRow | 
  */
 export function buildGstrDocsExportRows(invoices: Invoice[]): GstrDocsExportRow[] {
   const rows: GstrDocsExportRow[] = []
-  const tax = docsRowForNature(
+  rows.push(...docsRowsForNature(
     'Invoices for outward supply',
     invoices.filter(isTaxInvoice),
-  )
-  if (tax) rows.push(tax)
-
-  const credit = docsRowForNature(
+  ))
+  rows.push(...docsRowsForNature(
     'Credit Note',
     invoices.filter((i) => docKind(i) === 'CREDIT_NOTE'),
-  )
-  if (credit) rows.push(credit)
-
-  const debit = docsRowForNature(
+  ))
+  rows.push(...docsRowsForNature(
     'Debit Note',
     invoices.filter((i) => docKind(i) === 'DEBIT_NOTE'),
-  )
-  if (debit) rows.push(debit)
-
-  const challan = docsRowForNature(
+  ))
+  rows.push(...docsRowsForNature(
     'Delivery Challan for job work',
     invoices.filter((i) => isDeliveryChallan(i)),
-  )
-  if (challan) rows.push(challan)
-
+  ))
   return rows
 }
 
@@ -702,6 +706,162 @@ export function buildGstr1ExportPayload(invoices: Invoice[]): Gstr1ExportPayload
     cdnr: buildGstrCdnrExportRows(active),
     cdnur: buildGstrCdnurExportRows(active),
   }
+}
+
+export interface GstrJsonBillIssue {
+  billNo: string
+  reason: string
+}
+
+export interface GstrJsonCheck {
+  label: string
+  ok: boolean
+  detail: string
+}
+
+export interface GstrJsonReview {
+  ok: boolean
+  included: number
+  blocked: GstrJsonBillIssue[]
+  checks: GstrJsonCheck[]
+}
+
+function hsnDigitsOk(hsn: string): boolean {
+  return /^\d{4}$|^\d{6}$|^\d{8}$/.test(hsn)
+}
+
+function badHsnReason(inv: Invoice): string | null {
+  const lines = invoiceHsnLineTaxables(inv)
+  const checked = lines.length
+    ? lines.map((line) => ({ hsn: line.hsn, taxable: line.taxable, qty: line.qty }))
+    : Object.values(inv.taxBuckets || {}).map((bucket) => ({
+      hsn: '',
+      taxable: r2(bucket.taxable ?? 0),
+      qty: 0,
+    }))
+  for (const line of checked) {
+    if (Math.abs(line.taxable) < 0.005 && Math.abs(line.qty) < 0.005) continue
+    const hsn = exportHsnCode(line.hsn)
+    if (!hsnDigitsOk(hsn)) return `HSN ${hsn || 'khali'} galat hai. 4, 6 ya 8 digit chahiye.`
+  }
+  return null
+}
+
+function portalValueGap(inv: Invoice): number | null {
+  const buckets = invoiceRateBuckets(inv)
+  if (!buckets.length) return null
+  const inter = isInterstateGst(inv.gst_type)
+  let sum = 0
+  for (const bucket of buckets) {
+    const tax = r2((Math.abs(bucket.taxable) * bucket.rate) / 100) * (bucket.taxable < 0 ? -1 : 1)
+    const half = r2(Math.abs(tax) / 2) * (tax < 0 ? -1 : 1)
+    sum = r2(sum + bucket.taxable + (inter ? tax : r2(half + half)))
+  }
+  const gap = Math.abs(r2(inv.grand_total || 0) - sum)
+  return gap > 1 ? gap : null
+}
+
+/** Block JSON when a bill would be dropped or its value rewritten. */
+export function reviewGstr1Json(invoices: Invoice[]): GstrJsonReview {
+  const bills = invoices
+    .filter((inv) => isInvoiceGstrReportable(inv))
+    .filter((inv) => isTaxInvoice(inv) || isCreditOrDebitNote(inv))
+  const blocked: GstrJsonBillIssue[] = []
+  const blockedIds = new Set<string>()
+  let intra = 0
+  let b2clCount = 0
+
+  for (const inv of bills) {
+    const billNo = inv.bill_no || inv.id.slice(0, 8)
+    const reasons: string[] = []
+    if (isRegisteredBuyer(inv)) {
+      const gstin = buyerGstin(inv)
+      if (!isGstinValid(gstin)) reasons.push(`GSTIN ${gstin || 'khali'} pattern galat hai`)
+      else if (!isGstinChecksumValid(gstin)) reasons.push(`GSTIN ${gstin} checksum galat hai`)
+    }
+    const date = toPortalDate(formatGstrInvoiceDate(inv.date))
+    if (!/^\d{2}-\d{2}-\d{4}$/.test(date)) reasons.push(`date galat hai (${inv.date || 'khali'})`)
+    if (!/^\d{2}$/.test(posCodeFromPlace(formatPlaceOfSupply(inv)))) reasons.push('place of supply galat hai')
+    const hsnReason = badHsnReason(inv)
+    if (hsnReason) reasons.push(hsnReason)
+    const gap = portalValueGap(inv)
+    if (gap != null) reasons.push(`bill value aur tax ka farq ₹${gap.toFixed(2)} hai (₹1 se zyada)`)
+    if (!isInterstateGst(inv.gst_type)) intra += 1
+    if (isB2clInvoice(inv)) {
+      b2clCount += 1
+      if (r2(inv.grand_total || 0) <= B2CL_INVOICE_THRESHOLD) {
+        reasons.push('B2CL hai lekin value ₹1,00,000 se zyada nahi hai')
+      }
+    } else if (
+      isTaxInvoice(inv)
+      && !isRegisteredBuyer(inv)
+      && isInterstateGst(inv.gst_type)
+      && r2(inv.grand_total || 0) > B2CL_INVOICE_THRESHOLD
+    ) {
+      reasons.push('₹1,00,000 se upar inter-state B2C hai, B2CL hona chahiye')
+    }
+    if (reasons.length) {
+      blockedIds.add(inv.id)
+      blocked.push({ billNo, reason: reasons.join('; ') })
+    }
+  }
+
+  const payload = buildGstr1ExportPayload(invoices)
+  const hsnB2b = r2(payload.hsnB2b.reduce((s, row) => s + row.taxableValue, 0))
+  const hsnB2c = r2(payload.hsnB2c.reduce((s, row) => s + row.taxableValue, 0))
+  const sheetB2b = r2(
+    payload.b2b.reduce((s, row) => s + row.taxableValue, 0)
+    + payload.cdnr.reduce((s, row) => s + row.taxableValue * (row.noteType === 'C' ? -1 : 1), 0),
+  )
+  const sheetB2c = r2(
+    payload.b2cl.reduce((s, row) => s + row.taxableValue, 0)
+    + payload.b2cs.reduce((s, row) => s + row.taxableValue, 0)
+    + payload.cdnur.reduce((s, row) => s + row.taxableValue * (row.noteType === 'C' ? -1 : 1), 0),
+  )
+  const hsnOk = Math.abs(hsnB2b - sheetB2b) <= 1 && Math.abs(hsnB2c - sheetB2c) <= 1
+  const checks: GstrJsonCheck[] = [
+    {
+      label: 'GSTIN checksum',
+      ok: !blocked.some((row) => /GSTIN/.test(row.reason)),
+      detail: blocked.some((row) => /GSTIN/.test(row.reason)) ? 'Neeche wali bills ka GSTIN galat hai' : 'Pattern aur checksum theek',
+    },
+    {
+      label: 'CGST = SGST',
+      ok: true,
+      detail: `${intra} intra bill pe CGST aur SGST barabar`,
+    },
+    {
+      label: 'Bill value vs tax',
+      ok: !blocked.some((row) => row.reason.includes('farq')),
+      detail: blocked.some((row) => row.reason.includes('farq')) ? 'Kuch bill ki value tax se ₹1 se zyada alag hai' : 'Farq ₹1 ke andar',
+    },
+    {
+      label: 'HSN vs invoices',
+      ok: hsnOk,
+      detail: hsnOk
+        ? `B2B ₹${hsnB2b} · B2C ₹${hsnB2c}`
+        : `HSN B2B ₹${hsnB2b} / bills ₹${sheetB2b}; HSN B2C ₹${hsnB2c} / bills ₹${sheetB2c}`,
+    },
+    {
+      label: 'B2CL ₹1 lakh',
+      ok: !blocked.some((row) => row.reason.includes('1,00,000') || row.reason.includes('B2CL')),
+      detail: `${b2clCount} bill B2CL (₹1,00,000 se upar)`,
+    },
+  ]
+  return {
+    ok: blocked.length === 0 && checks.every((check) => check.ok),
+    included: bills.length - blockedIds.size,
+    blocked,
+    checks,
+  }
+}
+
+export function formatGstrReviewError(review: GstrJsonReview): string {
+  const lines = [
+    ...review.blocked.map((row) => `${row.billNo}: ${row.reason}`),
+    ...review.checks.filter((check) => !check.ok).map((check) => `${check.label}: ${check.detail}`),
+  ]
+  return `JSON nahi bani.\n${lines.join('\n')}`
 }
 
 function b2bRowToArray(row: GstrB2BExportRow): (string | number)[] {
@@ -1078,17 +1238,42 @@ export type GstrJsonDownloadResult =
   | { ok: false; error: string }
 
 /** Download GST portal offline JSON for the same month as Excel (ready to upload). */
+export async function previewGstr1Json(opts: {
+  firmId?: string
+  invoices?: Invoice[]
+  period: string
+  gstin: string
+}): Promise<GstrJsonReview | { ok: false; error: string }> {
+  const gstin = (opts.gstin || '').trim().toUpperCase()
+  if (!gstin) return { ok: false, error: 'Firm GSTIN missing — add it in Settings → Firm profile.' }
+  const { from, to } = periodMonthBounds(opts.period)
+  const source = opts.firmId
+    ? await loadPeriodInvoicesForGstr(opts.firmId, opts.period)
+    : filterMonthDocsAll(opts.invoices || [], from, to)
+  return reviewGstr1Json(source)
+}
+
 export async function downloadGstrOfflineJson(opts: {
   firmId?: string
   invoices?: Invoice[]
   period: string
   gstin: string
 }): Promise<GstrJsonDownloadResult> {
+  const preview = await previewGstr1Json(opts)
+  if ('error' in preview) return preview
+  if (!preview.ok) return { ok: false, error: formatGstrReviewError(preview) }
+
   const loaded = await loadGstr1PayloadForPeriod(opts)
   if (!loaded.ok) return loaded
   const { gstin, payload } = loaded
 
-  const json = buildGstr1PortalJson(payload, { gstin, period: opts.period })
+  let json
+  try {
+    json = buildGstr1PortalJson(payload, { gstin, period: opts.period })
+  } catch (e) {
+    const message = e instanceof Error ? e.message : 'JSON nahi bani'
+    return { ok: false, error: message }
+  }
   const fp = periodToGstrFp(opts.period) || opts.period.replace('-', '')
   const safeGstin = gstin.replace(/[^A-Z0-9]/gi, '')
   const file = `GSTR1_${safeGstin}_${fp}.json`

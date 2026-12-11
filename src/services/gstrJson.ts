@@ -3,6 +3,7 @@
  * Built from our V2.2 Excel export payload so Excel and JSON stay in sync.
  */
 import * as XLSX from 'xlsx'
+import { isGstinChecksumValid, normalizeStateCode } from '@/services/gst'
 import type {
   Gstr1ExportPayload,
   GstrB2BExportRow,
@@ -25,11 +26,9 @@ export function periodToGstrFp(period: string): string {
   return `${m.padStart(2, '0')}${y}`
 }
 
-/** "05-Uttarakhand" / "05" → "05" */
+/** "05-Uttarakhand", "Uttarakhand", or "05" → "05". */
 export function posCodeFromPlace(place: string | undefined | null): string {
-  const raw = String(place || '').trim()
-  const m = raw.match(/^(\d{2})/)
-  return m ? m[1] : ''
+  return normalizeStateCode(place)
 }
 
 const MONTH_NUM: Record<string, string> = {
@@ -132,14 +131,16 @@ function isInterPos(pos: string, firmState: string): boolean {
 type ItmDet = ReturnType<typeof taxSplit>
 type Itm = { num: number; itm_det: ItmDet }
 
-function portalInvoiceValue(stated: number, itms: Itm[]): number {
+function portalInvoiceValue(stated: number, itms: Itm[], billNo: string): number {
   const sum = r2(itms.reduce((s, it) => {
     const d = it.itm_det
     return s + d.txval + d.iamt + d.camt + d.samt + d.csamt
   }, 0))
-  // Portal rejects the row when bill value and taxable+tax differ by more than ₹1.
-  if (Math.abs(r2(stated) - sum) <= 1) return r2(stated)
-  return sum
+  const value = r2(stated)
+  if (Math.abs(value - sum) > 1) {
+    throw new Error(`${billNo}: bill value ₹${value} aur tax ₹${sum} ka farq ₹1 se zyada hai. JSON nahi bani.`)
+  }
+  return value
 }
 
 function buildItms(rateRows: { rate: number; taxableValue: number }[], inter: boolean): Itm[] {
@@ -171,11 +172,14 @@ function buildB2b(rows: GstrB2BExportRow[], firmState: string) {
 
   for (const row of rows) {
     const ctin = String(row.recipientGstin || '').trim().toUpperCase()
-    if (!/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(ctin)) continue
+    const billNo = row.invoiceNumber || 'bill'
+    if (!/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(ctin) || !isGstinChecksumValid(ctin)) {
+      throw new Error(`${billNo}: GSTIN ${ctin || 'khali'} pattern ya checksum galat hai. JSON nahi bani.`)
+    }
     if (!byCtin.has(ctin)) byCtin.set(ctin, new Map())
     const invMap = byCtin.get(ctin)!
     const key = portalDocNo(row.invoiceNumber)
-    if (!key) continue
+    if (!key) throw new Error(`${row.invoiceNumber || 'bill'}: invoice number khali hai. JSON nahi bani.`)
     if (!invMap.has(key)) {
       invMap.set(key, {
         inum: key,
@@ -197,18 +201,21 @@ function buildB2b(rows: GstrB2BExportRow[], firmState: string) {
       .map((inv) => {
         const inter = isInterPos(inv.pos, firmState)
         const itms = buildItms(inv.rates, inter)
-        if (!itms.length || !inv.idt || !/^\d{2}-\d{2}-\d{4}$/.test(inv.idt) || !/^\d{2}$/.test(inv.pos)) return null
+        if (!itms.length) throw new Error(`${inv.inum}: tax line nahi hai. JSON nahi bani.`)
+        if (!/^\d{2}-\d{2}-\d{4}$/.test(inv.idt)) {
+          throw new Error(`${inv.inum}: date galat hai (${inv.idt || 'khali'}). JSON nahi bani.`)
+        }
+        if (!/^\d{2}$/.test(inv.pos)) throw new Error(`${inv.inum}: place of supply galat hai. JSON nahi bani.`)
         return {
           inum: inv.inum,
           idt: inv.idt,
-          val: portalInvoiceValue(inv.val, itms),
+          val: portalInvoiceValue(inv.val, itms, inv.inum),
           pos: inv.pos,
           rchrg: inv.rchrg === 'Y' ? 'Y' : 'N',
           inv_typ: inv.inv_typ,
           itms,
         }
       })
-      .filter((inv): inv is NonNullable<typeof inv> => !!inv)
     if (invs.length) out.push({ ctin, inv: invs })
   }
   return out
@@ -228,7 +235,7 @@ function buildB2cl(rows: GstrB2clExportRow[], firmState: string) {
     if (!byPos.has(pos)) byPos.set(pos, new Map())
     const invMap = byPos.get(pos)!
     const key = portalDocNo(row.invoiceNumber)
-    if (!key) continue
+    if (!key) throw new Error(`${row.invoiceNumber || 'bill'}: invoice number khali hai. JSON nahi bani.`)
     if (!invMap.has(key)) {
       invMap.set(key, {
         inum: key,
@@ -245,25 +252,30 @@ function buildB2cl(rows: GstrB2clExportRow[], firmState: string) {
     inv: [...invMap.values()]
       .map((inv) => {
         const itms = buildItms(inv.rates, true)
-        if (!itms.length || !inv.idt || !/^\d{2}-\d{2}-\d{4}$/.test(inv.idt)) return null
+        if (!itms.length) throw new Error(`${inv.inum}: tax line nahi hai. JSON nahi bani.`)
+        if (!/^\d{2}-\d{2}-\d{4}$/.test(inv.idt)) {
+          throw new Error(`${inv.inum}: date galat hai (${inv.idt || 'khali'}). JSON nahi bani.`)
+        }
+        if (!/^\d{2}$/.test(pos)) throw new Error(`${inv.inum}: place of supply galat hai. JSON nahi bani.`)
         return {
           inum: inv.inum,
           idt: inv.idt,
-          val: portalInvoiceValue(inv.val, itms),
+          val: portalInvoiceValue(inv.val, itms, inv.inum),
           itms,
         }
-      })
-      .filter((inv): inv is NonNullable<typeof inv> => !!inv),
-  })).filter((g) => g.inv.length && /^\d{2}$/.test(g.pos))
+      }),
+  })).filter((g) => g.inv.length)
 }
 
 function buildB2cs(rows: GstrB2csExportRow[], firmState: string) {
   return rows.flatMap((row) => {
     const pos = portalPos(row.placeOfSupply, firmState)
-    if (!/^\d{2}$/.test(pos)) return []
+    if (!/^\d{2}$/.test(pos)) {
+      throw new Error(`B2CS place of supply galat hai (${row.placeOfSupply || 'khali'}). JSON nahi bani.`)
+    }
     const inter = isInterPos(pos, firmState)
     const det = taxSplit(row.taxableValue, row.rate, inter)
-    if (det.txval <= 0) return []
+    if (Math.abs(det.txval) < 0.005) return []
     return [{
       sply_ty: inter ? 'INTER' : 'INTRA',
       pos,
@@ -293,11 +305,14 @@ function buildCdnr(rows: GstrCdnrExportRow[], firmState: string) {
 
   for (const row of rows) {
     const ctin = String(row.recipientGstin || '').trim().toUpperCase()
-    if (!/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(ctin)) continue
+    const noteNo = row.noteNumber || 'note'
+    if (!/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(ctin) || !isGstinChecksumValid(ctin)) {
+      throw new Error(`${noteNo}: GSTIN ${ctin || 'khali'} pattern ya checksum galat hai. JSON nahi bani.`)
+    }
     if (!byCtin.has(ctin)) byCtin.set(ctin, new Map())
     const ntMap = byCtin.get(ctin)!
     const key = portalDocNo(row.noteNumber)
-    if (!key) continue
+    if (!key) throw new Error(`${noteNo}: note number khali hai. JSON nahi bani.`)
     if (!ntMap.has(key)) {
       ntMap.set(key, {
         nt_num: key,
@@ -317,19 +332,22 @@ function buildCdnr(rows: GstrCdnrExportRow[], firmState: string) {
     const nt = [...ntMap.values()]
       .map((note) => {
         const itms = buildItms(note.rates, isInterPos(note.pos, firmState))
-        if (!itms.length || !/^\d{2}-\d{2}-\d{4}$/.test(note.nt_dt) || !/^\d{2}$/.test(note.pos)) return null
+        if (!itms.length) throw new Error(`${note.nt_num}: tax line nahi hai. JSON nahi bani.`)
+        if (!/^\d{2}-\d{2}-\d{4}$/.test(note.nt_dt)) {
+          throw new Error(`${note.nt_num}: date galat hai (${note.nt_dt || 'khali'}). JSON nahi bani.`)
+        }
+        if (!/^\d{2}$/.test(note.pos)) throw new Error(`${note.nt_num}: place of supply galat hai. JSON nahi bani.`)
         return {
           nt_num: note.nt_num,
           nt_dt: note.nt_dt,
           ntty: note.ntty === 'D' ? 'D' : 'C',
-          val: portalInvoiceValue(note.val, itms),
+          val: portalInvoiceValue(note.val, itms, note.nt_num),
           pos: note.pos,
           rchrg: note.rchrg === 'Y' ? 'Y' : 'N',
           inv_typ: note.inv_typ,
           itms,
         }
       })
-      .filter((note): note is NonNullable<typeof note> => !!note)
     return nt.length ? [{ ctin, nt }] : []
   })
 }
@@ -348,7 +366,7 @@ function buildCdnur(rows: GstrCdnurExportRow[], firmState: string) {
 
   for (const row of rows) {
     const key = portalDocNo(row.noteNumber)
-    if (!key) continue
+    if (!key) throw new Error(`${row.noteNumber || 'note'}: note number khali hai. JSON nahi bani.`)
     if (!byNote.has(key)) {
       const typ = String(row.urType || 'B2CL').toUpperCase()
       byNote.set(key, {
@@ -366,12 +384,16 @@ function buildCdnur(rows: GstrCdnurExportRow[], firmState: string) {
 
   return [...byNote.values()].flatMap((nt) => {
     const itms = buildItms(nt.rates, true)
-    if (!itms.length || !/^\d{2}-\d{2}-\d{4}$/.test(nt.nt_dt) || !/^\d{2}$/.test(nt.pos)) return []
+    if (!itms.length) throw new Error(`${nt.nt_num}: tax line nahi hai. JSON nahi bani.`)
+    if (!/^\d{2}-\d{2}-\d{4}$/.test(nt.nt_dt)) {
+      throw new Error(`${nt.nt_num}: date galat hai (${nt.nt_dt || 'khali'}). JSON nahi bani.`)
+    }
+    if (!/^\d{2}$/.test(nt.pos)) throw new Error(`${nt.nt_num}: place of supply galat hai. JSON nahi bani.`)
     return [{
       nt_num: nt.nt_num,
       nt_dt: nt.nt_dt,
       ntty: nt.ntty === 'D' ? 'D' : 'C',
-      val: portalInvoiceValue(nt.val, itms),
+      val: portalInvoiceValue(nt.val, itms, nt.nt_num),
       typ: nt.typ,
       pos: nt.pos,
       itms,
@@ -394,7 +416,9 @@ function buildHsnBlock(rows: GstrHsnExportRow[]) {
   const out: Array<Record<string, string | number>> = []
   for (const row of rows) {
     const hsn = String(row.hsn || '').replace(/\D/g, '')
-    if (!/^\d{4}(\d{2}){0,2}$/.test(hsn)) continue
+    if (!/^\d{4}$|^\d{6}$|^\d{8}$/.test(hsn)) {
+      throw new Error(`HSN ${row.hsn || 'khali'} galat hai. 4, 6 ya 8 digit chahiye. JSON nahi bani.`)
+    }
     out.push({
       num: out.length + 1,
       hsn_sc: hsn,
@@ -413,29 +437,29 @@ function buildHsnBlock(rows: GstrHsnExportRow[]) {
 }
 
 function buildDocIssue(rows: GstrDocsExportRow[]) {
-  const doc_det = rows.flatMap((row) => {
+  const grouped = new Map<number, Array<Record<string, string | number>>>()
+  for (const row of rows) {
     const from = portalDocNo(row.srFrom)
     const to = portalDocNo(row.srTo)
-    if (!from || !to) return []
+    if (!from || !to) continue
     const doc_num = DOC_TYP_NUM[row.nature]
-    if (!doc_num) return []
+    if (!doc_num) continue
     const cancel = row.cancelled || 0
     const totnum = row.totalNumber || 0
-    return [{
-      doc_num,
-      docs: [
-        {
-          num: 1,
-          from,
-          to,
-          totnum,
-          cancel,
-          net_issue: Math.max(0, totnum - cancel),
-        },
-      ],
-    }]
-  })
-  return { doc_det }
+    const docs = grouped.get(doc_num) || []
+    docs.push({
+      num: docs.length + 1,
+      from,
+      to,
+      totnum,
+      cancel,
+      net_issue: Math.max(0, totnum - cancel),
+    })
+    grouped.set(doc_num, docs)
+  }
+  return {
+    doc_det: [...grouped.entries()].map(([doc_num, docs]) => ({ doc_num, docs })),
+  }
 }
 
 export interface Gstr1PortalJson {

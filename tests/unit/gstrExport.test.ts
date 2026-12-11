@@ -15,6 +15,7 @@ import {
   invoiceHsnLineTaxables,
   isB2clInvoice,
   periodMonthBounds,
+  reviewGstr1Json,
   toGstrUqc,
 } from '@/services/gstrExport'
 import type { Invoice } from '@/types/models'
@@ -98,8 +99,10 @@ describe('buildGstrB2BExportRows', () => {
 })
 
 describe('exportHsnCode', () => {
-  it('normalizes to 4-digit HSN and never emits NA', () => {
-    expect(exportHsnCode('48191010')).toBe('4819')
+  it('keeps 4, 6, or 8 digit HSN and never emits NA', () => {
+    expect(exportHsnCode('48191010')).toBe('48191010')
+    expect(exportHsnCode('481910')).toBe('481910')
+    expect(exportHsnCode('4819')).toBe('4819')
     expect(exportHsnCode('NA')).toBe('')
     expect(exportHsnCode('')).toBe('')
     expect(exportHsnCode(null)).toBe('')
@@ -132,7 +135,7 @@ describe('buildGstrHsnB2BExportRows', () => {
       items: [{ item_id: null, name: 'Boxes', hsn: '48191010', qty: 10, unit: 'NOS', rate: 1000, gst: 5 }],
     })
     const rows = buildGstrHsnB2BExportRows([inv])
-    expect(rows[0].hsn).toBe('4819')
+    expect(rows[0].hsn).toBe('48191010')
     expect(rows[0].igst).toBe(500)
     expect(rows[0].cgst).toBe(0)
     expect(rows[0].sgst).toBe(0)
@@ -174,7 +177,8 @@ describe('Table 12 B2C / CDNUR HSN tie-out', () => {
     })
     const payload = buildGstr1ExportPayload([cn])
     expect(payload.cdnur).toHaveLength(0)
-    expect(payload.b2cs).toHaveLength(0)
+    expect(payload.b2cs).toHaveLength(1)
+    expect(payload.b2cs[0].taxableValue).toBe(-15)
     expect(payload.hsnB2c).toHaveLength(1)
     expect(payload.hsnB2c[0].hsn).toBe('4819')
     expect(payload.hsnB2c[0].taxableValue).toBe(-15)
@@ -447,5 +451,75 @@ describe('buildGstrDocsExportRows / Table 13 cancelled', () => {
     })
     const payload = buildGstr1ExportPayload([sale, challan])
     expect(payload.b2b.map((r) => r.invoiceNumber)).toEqual(['INV-0001'])
+  })
+
+  it('starts a new Table 13 row when the number prefix changes', () => {
+    const inv = makeInvoice({ id: 'a', bill_no: 'INV-0001' })
+    const bill = makeInvoice({ id: 'b', bill_no: 'BILL-9' })
+    const docs = buildGstrDocsExportRows([inv, bill])
+    expect(docs).toEqual([
+      {
+        nature: 'Invoices for outward supply',
+        srFrom: 'BILL-9',
+        srTo: 'BILL-9',
+        totalNumber: 1,
+        cancelled: 0,
+      },
+      {
+        nature: 'Invoices for outward supply',
+        srFrom: 'INV-0001',
+        srTo: 'INV-0001',
+        totalNumber: 1,
+        cancelled: 0,
+      },
+    ])
+  })
+})
+
+describe('reviewGstr1Json', () => {
+  function bill(over: Partial<Invoice> & Pick<Invoice, 'id' | 'bill_no'>): Invoice {
+    return makeInvoice({
+      party_snapshot: { gst: '05AAWCS6317D1Z6', is_consumer: false, state: '05' },
+      gst_type: 'intra',
+      grand_total: 105,
+      sub: 100,
+      total_tax: 5,
+      taxBuckets: { 5: { taxable: 100, tax: 5 } },
+      items: [{ item_id: null, name: 'Box', hsn: '4819', qty: 1, unit: 'NOS', rate: 100, gst: 5 }],
+      ...over,
+    })
+  }
+
+  it('blocks a bad GSTIN checksum and a value gap, and keeps the good bill', () => {
+    const review = reviewGstr1Json([
+      bill({ id: 'ok', bill_no: 'INV-0001' }),
+      bill({
+        id: 'badgst',
+        bill_no: 'INV-0002',
+        party_snapshot: { gst: '05AAWCS6317D1Z0', is_consumer: false, state: '05' },
+      }),
+      bill({ id: 'badval', bill_no: 'INV-0003', grand_total: 500 }),
+    ])
+    expect(review.ok).toBe(false)
+    expect(review.included).toBe(1)
+    expect(review.blocked.map((row) => row.billNo).sort()).toEqual(['INV-0002', 'INV-0003'])
+    expect(review.checks.find((c) => c.label === 'GSTIN checksum')?.ok).toBe(false)
+    expect(review.checks.find((c) => c.label === 'Bill value vs tax')?.ok).toBe(false)
+    expect(review.checks.find((c) => c.label === 'CGST = SGST')?.ok).toBe(true)
+    expect(review.checks.find((c) => c.label === 'HSN vs invoices')?.ok).toBe(true)
+  })
+
+  it('blocks a blank or odd-length HSN with the bill number', () => {
+    const review = reviewGstr1Json([
+      bill({
+        id: 'hsn',
+        bill_no: 'INV-0004',
+        items: [{ item_id: null, name: 'Box', hsn: '48191', qty: 1, unit: 'NOS', rate: 100, gst: 5 }],
+      }),
+    ])
+    expect(review.ok).toBe(false)
+    expect(review.included).toBe(0)
+    expect(review.blocked[0].billNo).toBe('INV-0004')
+    expect(review.blocked[0].reason).toContain('48191')
   })
 })

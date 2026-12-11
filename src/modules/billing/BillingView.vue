@@ -229,6 +229,7 @@ const initialFormState = () => ({
   amt_paid: 0,
   pay_status: 'UNPAID' as PayStatus,
   update_stock: false,
+  downloadEwayOnSave: false,
 })
 
 const form = reactive(initialFormState())
@@ -574,8 +575,9 @@ function createNoteFromHistory(inv: Invoice, noteType: 'CREDIT_NOTE' | 'DEBIT_NO
 
 const saveButtonLabel = computed(() => {
   if (editingId.value) return isChallanForm.value ? 'Update Challan' : 'Update Bill'
-  if (form.doc_type === 'INVOICE' && formEwayEligibility.value.autoSelect) return 'Save Bill + E-Way JSON'
-  if (isChallanForm.value && formEwayEligibility.value.autoSelect) return 'Save Challan + E-Way JSON'
+  const ewayOnSave = formEwayEligibility.value.show && (formEwayEligibility.value.autoSelect || form.downloadEwayOnSave)
+  if (form.doc_type === 'INVOICE' && ewayOnSave) return 'Save Bill + E-Way JSON'
+  if (isChallanForm.value && ewayOnSave) return 'Save Challan + E-Way JSON'
   return isChallanForm.value ? 'Save Challan' : 'Save Bill'
 })
 
@@ -584,8 +586,8 @@ function tryAutoEwayDownload(invoice: Invoice): string {
   if (!firm) return ''
   const el = getEwayEligibility(invoice)
   if (!el.show) return ''
-  if (!el.autoSelect) {
-    return '\n\nE-Way optional hai (₹50,000 se kam). History me 🚚 se JSON download kar sakte ho.'
+  if (!el.autoSelect && !form.downloadEwayOnSave) {
+    return '\n\nE-Way optional hai (₹50,000 se kam). Tick karo to save ke saath JSON niklega, ya History me 🚚 se lo.'
   }
   if (!(invoice.vehicle || '').trim()) {
     return '\n\nE-Way: vehicle number transport section me bharein, phir History se JSON download karein.'
@@ -1395,6 +1397,7 @@ function editInvoice(inv: Invoice) {
     amt_paid: inv.amt_paid || 0,
     pay_status: inv.pay_status || 'UNPAID',
     update_stock: inv.update_stock !== false,
+    downloadEwayOnSave: false,
   })
 
   form.items = inv.items.map(row => ({ ...row }))
@@ -1848,8 +1851,12 @@ onMounted(async () => {
           <strong>{{ docKind(form.doc_type) === 'CREDIT_NOTE' ? 'Credit Note' : 'Debit Note' }}</strong>
           — series <span class="font-mono">{{ docKind(form.doc_type) === 'CREDIT_NOTE' ? 'CN' : 'DN' }}</span>; Against Invoice select karo.
         </div>
-        <div v-if="formEwayEligibility.show" class="pp-card !p-2 border border-amber-200 bg-amber-50 text-xs text-amber-900">
-          🚚 <strong>E-Way:</strong> {{ formEwayEligibility.reason }}
+        <div v-if="formEwayEligibility.show" class="pp-card !p-2 border border-amber-200 bg-amber-50 text-xs text-amber-900 space-y-1">
+          <div>🚚 <strong>E-Way:</strong> {{ formEwayEligibility.reason }}</div>
+          <label v-if="!editingId && !formEwayEligibility.autoSelect" class="flex items-center gap-2 font-semibold">
+            <input v-model="form.downloadEwayOnSave" type="checkbox" class="accent-amber-700" />
+            Save pe E-Way JSON download karo
+          </label>
         </div>
         <div class="pp-card !p-3 space-y-2">
           <!-- Doc type, Date & Invoice No -->
@@ -2644,7 +2651,7 @@ onMounted(async () => {
           Upload ek baar: <strong>ewaybillgst.gov.in → Generate Bulk</strong> — saare E-Way ek saath nikalenge.
         </p>
         <div class="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-3 mb-4 space-y-1">
-          <div><strong>₹50,000 se kam:</strong> same state aur inter-state dono pe E-Way JSON optional hai — select karke download karo.</div>
+          <div><strong>₹50,000 se kam:</strong> same state aur inter-state dono pe E-Way JSON optional hai. Nayi bill pe tick karo, ya yahan select karke download karo.</div>
           <div><strong>₹50,000 ya usse zyada:</strong> E-Way zaroori (Required).</div>
           <div>Combine JSON = selected bills ek file. Galat bill skip ho jayegi, baaki upload ho jayengi.</div>
           <div>Vehicle, distance, LR bill me bharein — JSON me jayenge.</div>

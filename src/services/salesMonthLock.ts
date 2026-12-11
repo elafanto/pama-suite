@@ -27,7 +27,9 @@ export function isSalesMonthLocked(
 }
 
 export function salesMonthLockMessage(period: string): string {
-  return `Sales month ${period} is locked (GSTR filed). Unlock month to create/edit/delete bills.`
+  const label = periodLabelYm(period)
+  const month = label && label !== period ? label.split(' ')[0] : period
+  return `${month} ki sales lock hai. Nayi bill / note nahi. Receipt chal sakti hai.`
 }
 
 export function withLockedSalesMonth(

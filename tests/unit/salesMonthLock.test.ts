@@ -53,6 +53,7 @@ describe('normalizeLockedSalesMonths', () => {
 
 describe('salesMonthLockMessage', () => {
   it('mentions the period', () => {
-    expect(salesMonthLockMessage('2026-08')).toContain('2026-08')
+    expect(salesMonthLockMessage('2026-08')).toContain('August')
+    expect(salesMonthLockMessage('2026-08')).toContain('Receipt chal sakti hai')
   })
 })

@@ -105,6 +105,7 @@ describe('gstrJson helpers', () => {
     expect(periodToGstrFp('2026-10')).toBe('102026')
     expect(periodToGstrFp('2026-09')).toBe('092026')
     expect(posCodeFromPlace('05-Uttarakhand')).toBe('05')
+    expect(posCodeFromPlace('Uttarakhand')).toBe('05')
     expect(shortUqc('NOS-NUMBERS')).toBe('NOS')
     expect(mapInvoiceTypeToPortal('Regular B2B')).toBe('R')
     expect(toPortalDate('4-Oct-2026')).toBe('04-10-2026')
@@ -211,5 +212,79 @@ describe('gstrJson helpers', () => {
     expect(json.b2b).toHaveLength(2)
     expect(json.hsn?.hsn_b2b?.[0].uqc).toBe('NOS')
     expect(gstr1PayloadFromWorkbook(wb).b2b).toHaveLength(2)
+  })
+
+  it('throws instead of rewriting a bill whose value is more than ₹1 off the tax', () => {
+    expect(() => buildGstr1PortalJson(
+      {
+        ...samplePayload,
+        b2b: [{ ...samplePayload.b2b[0], invoiceValue: 100 }],
+      },
+      { gstin: '05DGKPP4479M1ZL', period: '2026-10' },
+    )).toThrow(/INV-0055/)
+  })
+
+  it('keeps an 8-digit HSN and rejects a 5-digit one', () => {
+    const kept = buildGstr1PortalJson(
+      {
+        ...samplePayload,
+        hsnB2b: [{ ...samplePayload.hsnB2b[0], hsn: '48191010' }],
+      },
+      { gstin: '05DGKPP4479M1ZL', period: '2026-10' },
+    )
+    expect(kept.hsn?.hsn_b2b?.[0].hsn_sc).toBe('48191010')
+    expect(() => buildGstr1PortalJson(
+      {
+        ...samplePayload,
+        hsnB2b: [{ ...samplePayload.hsnB2b[0], hsn: '48191' }],
+      },
+      { gstin: '05DGKPP4479M1ZL', period: '2026-10' },
+    )).toThrow(/48191/)
+  })
+
+  it('keeps a negative B2CS row', () => {
+    const json = buildGstr1PortalJson(
+      {
+        ...samplePayload,
+        b2cs: [{ ...samplePayload.b2cs[0], taxableValue: -15, placeOfSupply: '05-Uttarakhand' }],
+      },
+      { gstin: '05DGKPP4479M1ZL', period: '2026-10' },
+    )
+    expect(json.b2cs?.[0].txval).toBe(-15)
+    expect(json.b2cs?.[0].camt).toBe(json.b2cs?.[0].samt)
+  })
+
+  it('puts two invoice prefixes under one doc_num', () => {
+    const json = buildGstr1PortalJson(
+      {
+        ...samplePayload,
+        docs: [
+          {
+            nature: 'Invoices for outward supply',
+            srFrom: 'INV-0001',
+            srTo: 'INV-0002',
+            totalNumber: 2,
+            cancelled: 0,
+          },
+          {
+            nature: 'Invoices for outward supply',
+            srFrom: 'BILL-9',
+            srTo: 'BILL-9',
+            totalNumber: 1,
+            cancelled: 0,
+          },
+        ],
+      },
+      { gstin: '05DGKPP4479M1ZL', period: '2026-10' },
+    )
+    expect(json.doc_issue?.doc_det).toHaveLength(1)
+    expect(json.doc_issue?.doc_det[0].doc_num).toBe(1)
+    expect(json.doc_issue?.doc_det[0].docs).toHaveLength(2)
+    expect(json.doc_issue?.doc_det[0].docs[1]).toMatchObject({
+      num: 2,
+      from: 'BILL-9',
+      to: 'BILL-9',
+      totnum: 1,
+    })
   })
 })

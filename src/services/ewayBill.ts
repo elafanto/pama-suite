@@ -42,9 +42,9 @@ export function getEwayEligibility(invoice: Pick<Invoice, 'doc_type' | 'grand_to
     }
     return {
       show: true,
-      autoSelect: true,
+      autoSelect: false,
       level: 'suggested',
-      reason: 'Inter-state — ₹50,000 se kam (suggested; agar transport ho to bana lo)',
+      reason: 'Inter-state — ₹50,000 se kam. E-Way tabhi banega jab aap tick karo.',
     }
   }
 

@@ -419,7 +419,6 @@ export const useInvoiceStore = defineStore('invoices', () => {
     const paymentAmount = money(Math.max(0, amount))
     if (paymentAmount <= 0) return
     const payDate = date || new Date().toISOString().slice(0, 10)
-    await assertSalesMonthWritable(existing.firm_id, payDate)
     const mode = opts.mode ?? (onlyBillIds?.length ? 'primary_then_fifo' : 'fifo')
     const excessAction: PaymentExcessAction = opts.excessAction ?? 'advance'
     const settleReason: PaymentSettleReason = opts.settleReason ?? 'round_off'
@@ -584,7 +583,6 @@ export const useInvoiceStore = defineStore('invoices', () => {
       return
     }
 
-    await assertSalesMonthWritable(existing.firm_id, target.date)
     await accounting.deleteVoucherById(target.id)
 
     const parts = parseAllocTag(target.narration || '')
