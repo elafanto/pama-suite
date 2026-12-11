@@ -8,6 +8,7 @@ import {
   posCodeFromPlace,
   shortUqc,
   mapInvoiceTypeToPortal,
+  toPortalDate,
 } from '@/services/gstrJson'
 import * as XLSX from 'xlsx'
 
@@ -106,6 +107,9 @@ describe('gstrJson helpers', () => {
     expect(posCodeFromPlace('05-Uttarakhand')).toBe('05')
     expect(shortUqc('NOS-NUMBERS')).toBe('NOS')
     expect(mapInvoiceTypeToPortal('Regular B2B')).toBe('R')
+    expect(toPortalDate('4-Oct-2026')).toBe('04-10-2026')
+    expect(toPortalDate('27-May-2026')).toBe('27-05-2026')
+    expect(toPortalDate('2026-10-03')).toBe('03-10-2026')
   })
 
   it('builds portal JSON matching sample shape', () => {
@@ -120,7 +124,7 @@ describe('gstrJson helpers', () => {
     const uk = json.b2b!.find((b) => b.ctin === '05AAWCS6317D1Z6')!
     expect(uk.inv[0]).toMatchObject({
       inum: 'INV-0055',
-      idt: '4-Oct-2026',
+      idt: '04-10-2026',
       val: 167076,
       pos: '05',
       rchrg: 'N',
@@ -154,8 +158,8 @@ describe('gstrJson helpers', () => {
     })
     expect(json.doc_issue?.doc_det[0]).toMatchObject({
       doc_num: 1,
-      doc_typ: 'Invoices for outward supply',
     })
+    expect(json.doc_issue?.doc_det[0]).not.toHaveProperty('doc_typ')
     expect(json.doc_issue?.doc_det[0].docs[0]).toMatchObject({
       from: 'INV-0054',
       to: 'INV-0090',

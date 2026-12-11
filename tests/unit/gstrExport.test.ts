@@ -158,7 +158,7 @@ describe('buildGstrHsnB2BExportRows', () => {
 })
 
 describe('Table 12 B2C / CDNUR HSN tie-out', () => {
-  it('includes unregistered credit notes in hsn(b2c) so CDNUR taxable is not orphaned', () => {
+  it('keeps small intra-state unregistered credit notes out of CDNUR and in hsn(b2c)', () => {
     const cn = makeInvoice({
       id: 'cn-b2c',
       bill_no: 'CN-U1',
@@ -173,8 +173,8 @@ describe('Table 12 B2C / CDNUR HSN tie-out', () => {
       items: [{ item_id: null, name: 'Corrugated box', hsn: '4819', qty: 1, unit: 'NOS', rate: 15, gst: 5 }],
     })
     const payload = buildGstr1ExportPayload([cn])
-    expect(payload.cdnur).toHaveLength(1)
-    expect(payload.cdnur[0].taxableValue).toBe(15)
+    expect(payload.cdnur).toHaveLength(0)
+    expect(payload.b2cs).toHaveLength(0)
     expect(payload.hsnB2c).toHaveLength(1)
     expect(payload.hsnB2c[0].hsn).toBe('4819')
     expect(payload.hsnB2c[0].taxableValue).toBe(-15)

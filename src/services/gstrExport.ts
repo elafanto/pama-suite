@@ -358,6 +358,13 @@ export function isB2clInvoice(inv: Invoice): boolean {
   return r2(inv.grand_total || 0) > B2CL_INVOICE_THRESHOLD
 }
 
+/** CDNUR is only B2CL / export notes. Small or intra-state B2C notes stay in B2CS. */
+function isUnregisteredB2clNote(inv: Invoice): boolean {
+  if (isRegisteredBuyer(inv)) return false
+  if (!isInterstateGst(inv.gst_type)) return false
+  return r2(Math.abs(inv.grand_total || 0)) > B2CL_INVOICE_THRESHOLD
+}
+
 export function buildGstrB2BExportRows(invoices: Invoice[]): GstrB2BExportRow[] {
   const rows: GstrB2BExportRow[] = []
   const b2b = gstrB2B(invoices.filter(isTaxInvoice)).sort(
@@ -420,14 +427,18 @@ export function buildGstrB2clExportRows(invoices: Invoice[]): GstrB2clExportRow[
 
 export function buildGstrB2csExportRows(invoices: Invoice[]): GstrB2csExportRow[] {
   const map = new Map<string, GstrB2csExportRow>()
-  const list = gstrB2C(invoices.filter(isTaxInvoice)).filter((inv) => !isB2clInvoice(inv))
+  const sales = gstrB2C(invoices.filter(isTaxInvoice)).filter((inv) => !isB2clInvoice(inv))
+  const notes = invoices
+    .filter(isCreditOrDebitNote)
+    .filter((inv) => !isRegisteredBuyer(inv) && !isUnregisteredB2clNote(inv))
 
-  for (const inv of list) {
+  const add = (inv: Invoice, sign: number) => {
     const pos = formatPlaceOfSupply(inv) || '97-Other Territory'
     const buckets = invoiceRateBuckets(inv)
     if (!buckets.length) buckets.push({ rate: 0, taxable: r2(inv.sub || 0) })
     for (const bucket of buckets) {
-      if (bucket.taxable <= 0) continue
+      const taxable = r2(bucket.taxable * sign)
+      if (taxable === 0) continue
       const key = `OE|${pos}|${bucket.rate}`
       if (!map.has(key)) {
         map.set(key, {
@@ -441,13 +452,16 @@ export function buildGstrB2csExportRows(invoices: Invoice[]): GstrB2csExportRow[
         })
       }
       const row = map.get(key)!
-      row.taxableValue = r2(row.taxableValue + bucket.taxable)
+      row.taxableValue = r2(row.taxableValue + taxable)
     }
   }
 
-  return [...map.values()].sort(
-    (a, b) => a.placeOfSupply.localeCompare(b.placeOfSupply) || a.rate - b.rate,
-  )
+  for (const inv of sales) add(inv, 1)
+  for (const inv of notes) add(inv, docKind(inv) === 'CREDIT_NOTE' ? -1 : 1)
+
+  return [...map.values()]
+    .filter((row) => row.taxableValue > 0)
+    .sort((a, b) => a.placeOfSupply.localeCompare(b.placeOfSupply) || a.rate - b.rate)
 }
 
 function buildHsnRows(invoices: Invoice[]): GstrHsnExportRow[] {
@@ -648,7 +662,7 @@ export function buildGstrCdnurExportRows(invoices: Invoice[]): GstrCdnurExportRo
   const rows: GstrCdnurExportRow[] = []
   const notes = invoices
     .filter(isCreditOrDebitNote)
-    .filter((inv) => !isRegisteredBuyer(inv))
+    .filter(isUnregisteredB2clNote)
     .sort((a, b) => a.date.localeCompare(b.date) || a.bill_no.localeCompare(b.bill_no))
 
   for (const inv of notes) {

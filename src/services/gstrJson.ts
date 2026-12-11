@@ -32,6 +32,51 @@ export function posCodeFromPlace(place: string | undefined | null): string {
   return m ? m[1] : ''
 }
 
+const MONTH_NUM: Record<string, string> = {
+  jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06',
+  jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12',
+}
+
+/**
+ * Portal JSON dates are DD-MM-YYYY.
+ * Excel V2.2 stores 4-Oct-2026 / 27-May-2026 — that string fails schema upload.
+ */
+export function toPortalDate(raw: string | number | Date | null | undefined): string {
+  if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
+    const dd = String(raw.getDate()).padStart(2, '0')
+    const mm = String(raw.getMonth() + 1).padStart(2, '0')
+    return `${dd}-${mm}-${raw.getFullYear()}`
+  }
+  if (typeof raw === 'number' && raw > 20000 && raw < 80000) {
+    const dc = XLSX.SSF.parse_date_code(raw)
+    if (dc) {
+      const dd = String(dc.d).padStart(2, '0')
+      const mm = String(dc.m).padStart(2, '0')
+      return `${dd}-${mm}-${dc.y}`
+    }
+  }
+  const s = String(raw ?? '').trim()
+  const dmy = s.match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/)
+  if (dmy) return `${dmy[1].padStart(2, '0')}-${dmy[2].padStart(2, '0')}-${dmy[3]}`
+  const mon = s.match(/^(\d{1,2})-([A-Za-z]{3,})-(\d{4})$/)
+  if (mon) {
+    const mm = MONTH_NUM[mon[2].slice(0, 3).toLowerCase()]
+    if (mm) return `${mon[1].padStart(2, '0')}-${mm}-${mon[3]}`
+  }
+  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/)
+  if (iso) return `${iso[3]}-${iso[2]}-${iso[1]}`
+  return s
+}
+
+/** Invoice / note / doc series: letters, digits, hyphen, slash; max 16. */
+export function portalDocNo(raw: string): string {
+  return String(raw || '').trim().replace(/[^A-Za-z0-9/-]/g, '').slice(0, 16)
+}
+
+function portalPos(place: string, firmState: string): string {
+  return posCodeFromPlace(place) || firmState
+}
+
 /** Excel UQC "NOS-NUMBERS" → portal "NOS" */
 export function shortUqc(uqc: string | undefined | null): string {
   const raw = String(uqc || '').trim().toUpperCase()
@@ -87,12 +132,17 @@ type ItmDet = ReturnType<typeof taxSplit>
 type Itm = { num: number; itm_det: ItmDet }
 
 function buildItms(rateRows: { rate: number; taxableValue: number }[], inter: boolean): Itm[] {
-  return rateRows
-    .filter((r) => Math.abs(r.taxableValue) >= 0.005 || r.rate >= 0)
-    .map((r, idx) => ({
-      num: idx + 1,
-      itm_det: taxSplit(r.taxableValue, r.rate, inter),
-    }))
+  const merged = new Map<number, number>()
+  for (const r of rateRows) {
+    const rate = Number(r.rate) || 0
+    const tx = Number(r.taxableValue) || 0
+    if (Math.abs(tx) < 0.005) continue
+    merged.set(rate, r2((merged.get(rate) || 0) + tx))
+  }
+  return [...merged.entries()].map(([rate, taxableValue], idx) => ({
+    num: idx + 1,
+    itm_det: taxSplit(taxableValue, rate, inter),
+  }))
 }
 
 function buildB2b(rows: GstrB2BExportRow[], firmState: string) {
@@ -110,16 +160,17 @@ function buildB2b(rows: GstrB2BExportRow[], firmState: string) {
 
   for (const row of rows) {
     const ctin = String(row.recipientGstin || '').trim().toUpperCase()
-    if (!ctin) continue
+    if (!/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(ctin)) continue
     if (!byCtin.has(ctin)) byCtin.set(ctin, new Map())
     const invMap = byCtin.get(ctin)!
-    const key = String(row.invoiceNumber || '').trim()
+    const key = portalDocNo(row.invoiceNumber)
+    if (!key) continue
     if (!invMap.has(key)) {
       invMap.set(key, {
         inum: key,
-        idt: row.invoiceDate,
+        idt: toPortalDate(row.invoiceDate),
         val: r2(row.invoiceValue),
-        pos: posCodeFromPlace(row.placeOfSupply),
+        pos: portalPos(row.placeOfSupply, firmState),
         rchrg: row.reverseCharge || 'N',
         inv_typ: mapInvoiceTypeToPortal(row.invoiceType),
         rates: [],
@@ -131,19 +182,23 @@ function buildB2b(rows: GstrB2BExportRow[], firmState: string) {
 
   const out: Array<{ ctin: string; inv: Array<Record<string, unknown>> }> = []
   for (const [ctin, invMap] of byCtin) {
-    const invs = [...invMap.values()].map((inv) => {
-      const inter = isInterPos(inv.pos, firmState)
-      return {
-        inum: inv.inum,
-        idt: inv.idt,
-        val: inv.val,
-        pos: inv.pos,
-        rchrg: inv.rchrg,
-        inv_typ: inv.inv_typ,
-        itms: buildItms(inv.rates, inter),
-      }
-    })
-    out.push({ ctin, inv: invs })
+    const invs = [...invMap.values()]
+      .map((inv) => {
+        const inter = isInterPos(inv.pos, firmState)
+        const itms = buildItms(inv.rates, inter)
+        if (!itms.length || !inv.idt || !/^\d{2}-\d{2}-\d{4}$/.test(inv.idt) || !/^\d{2}$/.test(inv.pos)) return null
+        return {
+          inum: inv.inum,
+          idt: inv.idt,
+          val: inv.val,
+          pos: inv.pos,
+          rchrg: inv.rchrg === 'Y' ? 'Y' : 'N',
+          inv_typ: inv.inv_typ,
+          itms,
+        }
+      })
+      .filter((inv): inv is NonNullable<typeof inv> => !!inv)
+    if (invs.length) out.push({ ctin, inv: invs })
   }
   return out
 }
@@ -158,14 +213,15 @@ function buildB2cl(rows: GstrB2clExportRow[], firmState: string) {
   const byPos = new Map<string, Map<string, InvAcc>>()
 
   for (const row of rows) {
-    const pos = posCodeFromPlace(row.placeOfSupply)
+    const pos = portalPos(row.placeOfSupply, firmState)
     if (!byPos.has(pos)) byPos.set(pos, new Map())
     const invMap = byPos.get(pos)!
-    const key = String(row.invoiceNumber || '').trim()
+    const key = portalDocNo(row.invoiceNumber)
+    if (!key) continue
     if (!invMap.has(key)) {
       invMap.set(key, {
         inum: key,
-        idt: row.invoiceDate,
+        idt: toPortalDate(row.invoiceDate),
         val: r2(row.invoiceValue),
         rates: [],
       })
@@ -175,21 +231,29 @@ function buildB2cl(rows: GstrB2clExportRow[], firmState: string) {
 
   return [...byPos.entries()].map(([pos, invMap]) => ({
     pos,
-    inv: [...invMap.values()].map((inv) => ({
-      inum: inv.inum,
-      idt: inv.idt,
-      val: inv.val,
-      itms: buildItms(inv.rates, isInterPos(pos, firmState) || true), // B2CL is always inter-state
-    })),
-  }))
+    inv: [...invMap.values()]
+      .map((inv) => {
+        const itms = buildItms(inv.rates, true)
+        if (!itms.length || !inv.idt || !/^\d{2}-\d{2}-\d{4}$/.test(inv.idt)) return null
+        return {
+          inum: inv.inum,
+          idt: inv.idt,
+          val: inv.val,
+          itms,
+        }
+      })
+      .filter((inv): inv is NonNullable<typeof inv> => !!inv),
+  })).filter((g) => g.inv.length && /^\d{2}$/.test(g.pos))
 }
 
 function buildB2cs(rows: GstrB2csExportRow[], firmState: string) {
-  return rows.map((row) => {
-    const pos = posCodeFromPlace(row.placeOfSupply)
+  return rows.flatMap((row) => {
+    const pos = portalPos(row.placeOfSupply, firmState)
+    if (!/^\d{2}$/.test(pos)) return []
     const inter = isInterPos(pos, firmState)
     const det = taxSplit(row.taxableValue, row.rate, inter)
-    return {
+    if (det.txval <= 0) return []
+    return [{
       sply_ty: inter ? 'INTER' : 'INTRA',
       pos,
       typ: row.type || 'OE',
@@ -199,7 +263,7 @@ function buildB2cs(rows: GstrB2csExportRow[], firmState: string) {
       camt: det.camt,
       samt: det.samt,
       csamt: det.csamt,
-    }
+    }]
   })
 }
 
@@ -218,17 +282,18 @@ function buildCdnr(rows: GstrCdnrExportRow[], firmState: string) {
 
   for (const row of rows) {
     const ctin = String(row.recipientGstin || '').trim().toUpperCase()
-    if (!ctin) continue
+    if (!/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(ctin)) continue
     if (!byCtin.has(ctin)) byCtin.set(ctin, new Map())
     const ntMap = byCtin.get(ctin)!
-    const key = String(row.noteNumber || '').trim()
+    const key = portalDocNo(row.noteNumber)
+    if (!key) continue
     if (!ntMap.has(key)) {
       ntMap.set(key, {
         nt_num: key,
-        nt_dt: row.noteDate,
+        nt_dt: toPortalDate(row.noteDate),
         ntty: row.noteType,
         val: r2(row.noteValue),
-        pos: posCodeFromPlace(row.placeOfSupply),
+        pos: portalPos(row.placeOfSupply, firmState),
         rchrg: row.reverseCharge || 'N',
         inv_typ: mapInvoiceTypeToPortal(row.noteSupplyType),
         rates: [],
@@ -237,19 +302,25 @@ function buildCdnr(rows: GstrCdnrExportRow[], firmState: string) {
     ntMap.get(key)!.rates.push({ rate: row.rate, taxableValue: row.taxableValue })
   }
 
-  return [...byCtin.entries()].map(([ctin, ntMap]) => ({
-    ctin,
-    nt: [...ntMap.values()].map((nt) => ({
-      nt_num: nt.nt_num,
-      nt_dt: nt.nt_dt,
-      ntty: nt.ntty,
-      val: nt.val,
-      pos: nt.pos,
-      rchrg: nt.rchrg,
-      inv_typ: nt.inv_typ,
-      itms: buildItms(nt.rates, isInterPos(nt.pos, firmState)),
-    })),
-  }))
+  return [...byCtin.entries()].flatMap(([ctin, ntMap]) => {
+    const nt = [...ntMap.values()]
+      .map((note) => {
+        const itms = buildItms(note.rates, isInterPos(note.pos, firmState))
+        if (!itms.length || !/^\d{2}-\d{2}-\d{4}$/.test(note.nt_dt) || !/^\d{2}$/.test(note.pos)) return null
+        return {
+          nt_num: note.nt_num,
+          nt_dt: note.nt_dt,
+          ntty: note.ntty === 'D' ? 'D' : 'C',
+          val: note.val,
+          pos: note.pos,
+          rchrg: note.rchrg === 'Y' ? 'Y' : 'N',
+          inv_typ: note.inv_typ,
+          itms,
+        }
+      })
+      .filter((note): note is NonNullable<typeof note> => !!note)
+    return nt.length ? [{ ctin, nt }] : []
+  })
 }
 
 function buildCdnur(rows: GstrCdnurExportRow[], firmState: string) {
@@ -265,67 +336,87 @@ function buildCdnur(rows: GstrCdnurExportRow[], firmState: string) {
   const byNote = new Map<string, NtAcc>()
 
   for (const row of rows) {
-    const key = String(row.noteNumber || '').trim()
+    const key = portalDocNo(row.noteNumber)
+    if (!key) continue
     if (!byNote.has(key)) {
+      const typ = String(row.urType || 'B2CL').toUpperCase()
       byNote.set(key, {
         nt_num: key,
-        nt_dt: row.noteDate,
+        nt_dt: toPortalDate(row.noteDate),
         ntty: row.noteType,
         val: r2(row.noteValue),
-        typ: row.urType || 'B2CL',
-        pos: posCodeFromPlace(row.placeOfSupply),
+        typ: typ === 'EXPWP' || typ === 'EXPWOP' ? typ : 'B2CL',
+        pos: portalPos(row.placeOfSupply, firmState),
         rates: [],
       })
     }
     byNote.get(key)!.rates.push({ rate: row.rate, taxableValue: row.taxableValue })
   }
 
-  return [...byNote.values()].map((nt) => ({
-    nt_num: nt.nt_num,
-    nt_dt: nt.nt_dt,
-    ntty: nt.ntty,
-    val: nt.val,
-    typ: nt.typ,
-    itms: buildItms(nt.rates, isInterPos(nt.pos, firmState)),
-    pos: nt.pos,
-  }))
+  return [...byNote.values()].flatMap((nt) => {
+    const itms = buildItms(nt.rates, true)
+    if (!itms.length || !/^\d{2}-\d{2}-\d{4}$/.test(nt.nt_dt) || !/^\d{2}$/.test(nt.pos)) return []
+    return [{
+      nt_num: nt.nt_num,
+      nt_dt: nt.nt_dt,
+      ntty: nt.ntty === 'D' ? 'D' : 'C',
+      val: nt.val,
+      typ: nt.typ,
+      pos: nt.pos,
+      itms,
+    }]
+  })
+}
+
+function hsnDesc(raw: string): string {
+  const s = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 30)
+  return s || 'Goods'
 }
 
 function buildHsnBlock(rows: GstrHsnExportRow[]) {
-  return rows.map((row, idx) => ({
-    num: idx + 1,
-    hsn_sc: row.hsn,
-    desc: row.description || '',
-    uqc: shortUqc(row.uqc),
-    qty: r2(row.totalQuantity),
-    txval: r2(row.taxableValue),
-    iamt: r2(row.igst),
-    camt: r2(row.cgst),
-    samt: r2(row.sgst),
-    csamt: typeof row.cess === 'number' ? r2(row.cess) : 0,
-    rt: row.rate,
-  }))
+  const out: Array<Record<string, string | number>> = []
+  for (const row of rows) {
+    const hsn = String(row.hsn || '').replace(/\D/g, '')
+    if (!/^\d{4}(\d{2}){0,2}$/.test(hsn)) continue
+    out.push({
+      num: out.length + 1,
+      hsn_sc: hsn,
+      desc: hsnDesc(row.description),
+      uqc: shortUqc(row.uqc),
+      qty: r2(row.totalQuantity),
+      rt: Number(row.rate) || 0,
+      txval: r2(row.taxableValue),
+      iamt: r2(row.igst),
+      camt: r2(row.cgst),
+      samt: r2(row.sgst),
+      csamt: typeof row.cess === 'number' ? r2(row.cess) : 0,
+    })
+  }
+  return out
 }
 
 function buildDocIssue(rows: GstrDocsExportRow[]) {
-  const doc_det = rows.map((row, idx) => {
-    const doc_num = DOC_TYP_NUM[row.nature] ?? idx + 1
+  const doc_det = rows.flatMap((row) => {
+    const from = portalDocNo(row.srFrom)
+    const to = portalDocNo(row.srTo)
+    if (!from || !to) return []
+    const doc_num = DOC_TYP_NUM[row.nature]
+    if (!doc_num) return []
     const cancel = row.cancelled || 0
     const totnum = row.totalNumber || 0
-    return {
+    return [{
       doc_num,
-      doc_typ: row.nature,
       docs: [
         {
           num: 1,
-          from: row.srFrom,
-          to: row.srTo,
+          from,
+          to,
           totnum,
           cancel,
           net_issue: Math.max(0, totnum - cancel),
         },
       ],
-    }
+    }]
   })
   return { doc_det }
 }
@@ -399,7 +490,7 @@ export function gstr1PayloadFromWorkbook(wb: XLSX.WorkBook): Gstr1ExportPayload 
     recipientGstin: String(r[0] || ''),
     receiverName: String(r[1] || ''),
     invoiceNumber: String(r[2] || ''),
-    invoiceDate: String(r[3] || ''),
+    invoiceDate: toPortalDate(r[3] as string | number | Date),
     invoiceValue: Number(r[4]) || 0,
     placeOfSupply: String(r[5] || ''),
     reverseCharge: (String(r[6] || 'N').toUpperCase() === 'Y' ? 'Y' : 'N') as 'Y' | 'N',
@@ -413,7 +504,7 @@ export function gstr1PayloadFromWorkbook(wb: XLSX.WorkBook): Gstr1ExportPayload 
 
   const b2cl: GstrB2clExportRow[] = dataRows(sheetRows(wb, 'b2cl')).map((r) => ({
     invoiceNumber: String(r[0] || ''),
-    invoiceDate: String(r[1] || ''),
+    invoiceDate: toPortalDate(r[1] as string | number | Date),
     invoiceValue: Number(r[2]) || 0,
     placeOfSupply: String(r[3] || ''),
     applicableTaxRatePct: String(r[4] || ''),
@@ -460,7 +551,7 @@ export function gstr1PayloadFromWorkbook(wb: XLSX.WorkBook): Gstr1ExportPayload 
     recipientGstin: String(r[0] || ''),
     receiverName: String(r[1] || ''),
     noteNumber: String(r[2] || ''),
-    noteDate: String(r[3] || ''),
+    noteDate: toPortalDate(r[3] as string | number | Date),
     noteType: (String(r[4] || 'C').toUpperCase() === 'D' ? 'D' : 'C') as 'C' | 'D',
     placeOfSupply: String(r[5] || ''),
     reverseCharge: (String(r[6] || 'N').toUpperCase() === 'Y' ? 'Y' : 'N') as 'Y' | 'N',
@@ -475,7 +566,7 @@ export function gstr1PayloadFromWorkbook(wb: XLSX.WorkBook): Gstr1ExportPayload 
   const cdnur: GstrCdnurExportRow[] = dataRows(sheetRows(wb, 'cdnur')).map((r) => ({
     urType: String(r[0] || 'B2CL'),
     noteNumber: String(r[1] || ''),
-    noteDate: String(r[2] || ''),
+    noteDate: toPortalDate(r[2] as string | number | Date),
     noteType: (String(r[3] || 'C').toUpperCase() === 'D' ? 'D' : 'C') as 'C' | 'D',
     placeOfSupply: String(r[4] || ''),
     noteValue: Number(r[5]) || 0,
@@ -526,9 +617,14 @@ export function gstr1PortalJsonFromExcel(
 
 export function downloadJsonFile(fileName: string, data: unknown) {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
+  a.href = url
   a.download = fileName
+  a.rel = 'noopener'
+  document.body.appendChild(a)
   a.click()
-  URL.revokeObjectURL(a.href)
+  a.remove()
+  // Revoking immediately cancels the download in several browsers.
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500)
 }
