@@ -131,6 +131,16 @@ function isInterPos(pos: string, firmState: string): boolean {
 type ItmDet = ReturnType<typeof taxSplit>
 type Itm = { num: number; itm_det: ItmDet }
 
+function portalInvoiceValue(stated: number, itms: Itm[]): number {
+  const sum = r2(itms.reduce((s, it) => {
+    const d = it.itm_det
+    return s + d.txval + d.iamt + d.camt + d.samt + d.csamt
+  }, 0))
+  // Portal rejects the row when bill value and taxable+tax differ by more than ₹1.
+  if (Math.abs(r2(stated) - sum) <= 1) return r2(stated)
+  return sum
+}
+
 function buildItms(rateRows: { rate: number; taxableValue: number }[], inter: boolean): Itm[] {
   const merged = new Map<number, number>()
   for (const r of rateRows) {
@@ -190,7 +200,7 @@ function buildB2b(rows: GstrB2BExportRow[], firmState: string) {
         return {
           inum: inv.inum,
           idt: inv.idt,
-          val: inv.val,
+          val: portalInvoiceValue(inv.val, itms),
           pos: inv.pos,
           rchrg: inv.rchrg === 'Y' ? 'Y' : 'N',
           inv_typ: inv.inv_typ,
@@ -238,7 +248,7 @@ function buildB2cl(rows: GstrB2clExportRow[], firmState: string) {
         return {
           inum: inv.inum,
           idt: inv.idt,
-          val: inv.val,
+          val: portalInvoiceValue(inv.val, itms),
           itms,
         }
       })
@@ -311,7 +321,7 @@ function buildCdnr(rows: GstrCdnrExportRow[], firmState: string) {
           nt_num: note.nt_num,
           nt_dt: note.nt_dt,
           ntty: note.ntty === 'D' ? 'D' : 'C',
-          val: note.val,
+          val: portalInvoiceValue(note.val, itms),
           pos: note.pos,
           rchrg: note.rchrg === 'Y' ? 'Y' : 'N',
           inv_typ: note.inv_typ,
@@ -360,7 +370,7 @@ function buildCdnur(rows: GstrCdnurExportRow[], firmState: string) {
       nt_num: nt.nt_num,
       nt_dt: nt.nt_dt,
       ntty: nt.ntty === 'D' ? 'D' : 'C',
-      val: nt.val,
+      val: portalInvoiceValue(nt.val, itms),
       typ: nt.typ,
       pos: nt.pos,
       itms,

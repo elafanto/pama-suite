@@ -20,8 +20,8 @@ const DOCS_SHEET = 'docs'
 const CDNR_SHEET = 'cdnr'
 const CDNUR_SHEET = 'cdnur'
 
-/** B2C large (inter-state) invoice threshold for Table 5 / b2cl. */
-export const B2CL_INVOICE_THRESHOLD = 250000
+/** Inter-state unregistered invoice above this value → b2cl. ₹1,00,000 since Aug 2024. */
+export const B2CL_INVOICE_THRESHOLD = 100000
 
 const B2B_HEADERS = [
   'GSTIN/UIN of Recipient',
@@ -351,7 +351,7 @@ function isRegisteredBuyer(inv: Invoice): boolean {
   return !snap.is_consumer && gst.length >= 10
 }
 
-/** Inter-state B2C invoice value > ₹2.5L → b2cl; else b2cs. */
+/** Inter-state B2C invoice value above ₹1,00,000 → b2cl; else b2cs. */
 export function isB2clInvoice(inv: Invoice): boolean {
   if (isRegisteredBuyer(inv)) return false
   if (!isInterstateGst(inv.gst_type)) return false

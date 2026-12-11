@@ -260,18 +260,28 @@ describe('B2C sheets', () => {
     expect(rows[0].taxableValue).toBe(4762)
   })
 
-  it('routes large interstate B2C to b2cl', () => {
-    const inv = makeInvoice({
+  it('routes interstate B2C above ₹1 lakh to b2cl, and ₹1 lakh or below to b2cs', () => {
+    const above = makeInvoice({
       id: 'c2',
       party_snapshot: { is_consumer: true },
       gst_type: 'inter',
       grand_total: B2CL_INVOICE_THRESHOLD + 1,
       bill_no: 'INV-L1',
-      taxBuckets: { 18: { taxable: 220000, tax: 39600 } },
+      taxBuckets: { 18: { taxable: 85000, tax: 15300 } },
     })
-    expect(isB2clInvoice(inv)).toBe(true)
-    expect(buildGstrB2clExportRows([inv])).toHaveLength(1)
-    expect(buildGstrB2csExportRows([inv])).toHaveLength(0)
+    const atLimit = makeInvoice({
+      id: 'c3',
+      party_snapshot: { is_consumer: true },
+      gst_type: 'inter',
+      grand_total: B2CL_INVOICE_THRESHOLD,
+      bill_no: 'INV-L2',
+      taxBuckets: { 5: { taxable: 95238, tax: 4762 } },
+    })
+    expect(isB2clInvoice(above)).toBe(true)
+    expect(buildGstrB2clExportRows([above])).toHaveLength(1)
+    expect(buildGstrB2csExportRows([above])).toHaveLength(0)
+    expect(isB2clInvoice(atLimit)).toBe(false)
+    expect(buildGstrB2csExportRows([atLimit])).toHaveLength(1)
   })
 })
 
