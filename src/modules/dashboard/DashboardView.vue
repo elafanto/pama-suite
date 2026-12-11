@@ -348,7 +348,6 @@ function moneyClass(n: number, base = 'text-2xl') {
     </div>
 
     </div>
-      </div>
 
       <div class="w-full xl:w-[min(22rem,32%)] xl:min-w-[20rem] xl:max-w-md shrink-0 order-1 xl:order-2 xl:sticky xl:top-4 xl:self-start">
         <DashboardTodoPanel />
