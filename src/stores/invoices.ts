@@ -109,8 +109,8 @@ async function syncReceiptVoucher(invoice: Invoice) {
 
 async function reverseInvoiceEffects(invoice: Invoice) {
   const accounting = useAccountingStore()
+  await accounting.reversePaymentShareForBill(invoice.id)
   await accounting.reverseLedgerByRef(invoice.id)
-  await accounting.reverseLedgerByRef(`${invoice.id}_PAY`)
   await recordInvoiceMovements({ ...invoice, is_deleted: true, cancelled_at: invoice.cancelled_at || nowISO() })
 }
 
@@ -252,6 +252,16 @@ export const useInvoiceStore = defineStore('invoices', () => {
       throw new Error(`Invoice ${existing.bill_no} cancelled hai — pehle Un-cancel karo.`)
     }
     await assertSalesMonthWritable(existing.firm_id, existing.date, patch.date)
+    if (patch.grand_total != null) {
+      const nextTotal = money(patch.grand_total)
+      const paid = money(existing.amt_paid || 0)
+      if (paid > nextTotal + 0.01) {
+        const extra = money(paid - nextTotal)
+        throw new Error(
+          `Bill value ₹${nextTotal.toFixed(2)} hai, receipt ₹${paid.toFixed(2)} lagi hai. Pehle extra ₹${extra.toFixed(2)} ko advance banao ya receipt edit karo. Bill save nahi hui.`,
+        )
+      }
+    }
     if (patch.bill_no && patch.bill_no.trim().toUpperCase() !== existing.bill_no.trim().toUpperCase()) {
       const firmInvoices = await db.invoices.where('firm_id').equals(existing.firm_id).toArray()
       const dup = firmInvoices.some((bill) => (

@@ -1,21 +1,5 @@
-import { normalizePartyName, parseAllocTag } from '@/services/partyPaymentAllocation'
-import type { Invoice, Purchase, Voucher } from '@/types/models'
-
-function invoiceParty(inv: Invoice) {
-  return { id: inv.party_id, name: inv.party_name || '' }
-}
-
-function purchaseParty(pur: Purchase) {
-  return { id: pur.supplier_id, name: pur.supplier_name || '' }
-}
-
-function sameParty(
-  a: { id: string | null | undefined; name: string },
-  b: { id: string | null | undefined; name: string },
-) {
-  if (a.id && b.id) return a.id === b.id
-  return normalizePartyName(a.name) === normalizePartyName(b.name)
-}
+import { parseAllocTag, buildAllocTag } from '@/services/partyPaymentAllocation'
+import type { Invoice, LedgerEntry, Purchase, Voucher } from '@/types/models'
 
 function isPayVoucher(v: Voucher) {
   return !v.is_deleted && (v.type === 'RECEIPT' || v.type === 'PAYMENT')
@@ -42,35 +26,13 @@ function uniqIds(ids: string[]): string[] {
   return [...new Set(ids.filter(Boolean))]
 }
 
-/** Bills likely updated in the same payment event (lump / bank reconcile) — date heuristic fallback. */
-export function relatedInvoicePaymentIds(primary: Invoice, invoices: Invoice[], hasPrimaryVoucher: boolean): string[] {
-  if (!hasPrimaryVoucher) return [primary.id]
-  const paymentDate = String(primary.last_payment_date || '').trim()
-  if (!paymentDate) return [primary.id]
-
-  const party = invoiceParty(primary)
-  return invoices
-    .filter((inv) => {
-      if ((inv.amt_paid || 0) <= 0.01) return false
-      if (String(inv.last_payment_date || '').trim() !== paymentDate) return false
-      return sameParty(party, invoiceParty(inv))
-    })
-    .map((inv) => inv.id)
+/** Bills cleared with this receipt. Without an ALLOC tag, only the voucher's own bill. */
+export function relatedInvoicePaymentIds(primary: Invoice, _invoices: Invoice[], _hasPrimaryVoucher: boolean): string[] {
+  return [primary.id]
 }
 
-export function relatedPurchasePaymentIds(primary: Purchase, purchases: Purchase[], hasPrimaryVoucher: boolean): string[] {
-  if (!hasPrimaryVoucher) return [primary.id]
-  const paymentDate = String(primary.last_payment_date || '').trim()
-  if (!paymentDate) return [primary.id]
-
-  const party = purchaseParty(primary)
-  return purchases
-    .filter((pur) => {
-      if (pur.is_deleted || (pur.amt_paid || 0) <= 0.01) return false
-      if (String(pur.last_payment_date || '').trim() !== paymentDate) return false
-      return sameParty(party, purchaseParty(pur))
-    })
-    .map((pur) => pur.id)
+export function relatedPurchasePaymentIds(primary: Purchase, _purchases: Purchase[], _hasPrimaryVoucher: boolean): string[] {
+  return [primary.id]
 }
 
 export interface PaymentClearPlan {
@@ -155,4 +117,98 @@ export function planPurchasePaymentClear(
     billIds,
     hasCoveringVoucher: covering.length > 0,
   }
+}
+
+const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100
+
+export type ReceiptShrinkPlan =
+  | { action: 'none' }
+  | { action: 'delete' }
+  | { action: 'update'; narration: string; entries: LedgerEntry[] }
+
+function replaceAllocTag(narration: string, parts: { id: string; amount: number; billNo: string }[]): string {
+  const tag = buildAllocTag(
+    parts.map((p) => ({ id: p.id, amount: p.amount })),
+    Object.fromEntries(parts.map((p) => [p.id, p.billNo])),
+  )
+  if (/\[ALLOC:[^\]]+\]/.test(narration)) return narration.replace(/\[ALLOC:[^\]]+\]/, tag)
+  return `${narration} ${tag}`.trim()
+}
+
+function cutAmount(current: number, left: number): { next: number; left: number } {
+  const cut = Math.min(Math.max(0, current), left)
+  return { next: round2(current - cut), left: round2(left - cut) }
+}
+
+/** Reduce the money side of a receipt/payment by this bill's ALLOC amount. */
+function reducePayEntries(voucher: Voucher, amount: number): LedgerEntry[] {
+  const entries = (voucher.entries || []).map((e) => ({ ...e }))
+  let moneyLeft = amount
+  let partyLeft = amount
+  const isReceipt = voucher.type !== 'PAYMENT'
+
+  for (const entry of entries) {
+    if (moneyLeft <= 0.01) break
+    const name = entry.accountName || ''
+    if (!/bank|cash/i.test(name)) continue
+    if (isReceipt && entry.debit > 0) {
+      const cut = cutAmount(entry.debit, moneyLeft)
+      entry.debit = cut.next
+      moneyLeft = cut.left
+    } else if (!isReceipt && entry.credit > 0) {
+      const cut = cutAmount(entry.credit, moneyLeft)
+      entry.credit = cut.next
+      moneyLeft = cut.left
+    }
+  }
+
+  for (const entry of entries) {
+    if (partyLeft <= 0.01) break
+    const name = entry.accountName || ''
+    if (isReceipt && /debtor/i.test(name) && entry.credit > 0) {
+      const cut = cutAmount(entry.credit, partyLeft)
+      entry.credit = cut.next
+      partyLeft = cut.left
+    } else if (!isReceipt && /creditor/i.test(name) && entry.debit > 0) {
+      const cut = cutAmount(entry.debit, partyLeft)
+      entry.debit = cut.next
+      partyLeft = cut.left
+    }
+  }
+
+  return entries.filter((e) => (e.debit || 0) > 0.009 || (e.credit || 0) > 0.009)
+}
+
+/**
+ * Cancelled bill drops only its ALLOC share.
+ * A voucher that only covered this bill is deleted. Other bills stay on the receipt.
+ */
+export function shrinkReceiptForCancelledBill(voucher: Voucher, billId: string): ReceiptShrinkPlan {
+  const parts = parseAllocTag(voucher.narration || '')
+  const mine = parts.find((p) => p.id === billId)
+  const ownRef = voucher.ref_id === `${billId}_PAY`
+
+  if (mine) {
+    const rest = parts.filter((p) => p.id !== billId)
+    if (!rest.length) return { action: 'delete' }
+    const entries = reducePayEntries(voucher, mine.amount)
+    const money = entries.reduce((sum, e) => {
+      const name = e.accountName || ''
+      if (!/bank|cash/i.test(name)) return sum
+      return sum + (voucher.type === 'PAYMENT' ? (e.credit || 0) : (e.debit || 0))
+    }, 0)
+    if (money <= 0.01) return { action: 'delete' }
+    return {
+      action: 'update',
+      narration: replaceAllocTag(voucher.narration || '', rest),
+      entries,
+    }
+  }
+
+  // This bill is already off the ALLOC tag. Own `_PAY` ref must not delete
+  // the receipt while other bills are still listed on it (rebuild is idempotent).
+  if (parts.length) return { action: 'none' }
+
+  if (ownRef) return { action: 'delete' }
+  return { action: 'none' }
 }

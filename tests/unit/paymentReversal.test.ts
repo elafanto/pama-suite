@@ -5,6 +5,7 @@ import {
   planPurchasePaymentClear,
   relatedInvoicePaymentIds,
   relatedPurchasePaymentIds,
+  shrinkReceiptForCancelledBill,
 } from '@/services/paymentReversal'
 import type { Invoice, Purchase, Voucher } from '@/types/models'
 
@@ -32,14 +33,14 @@ describe('paymentReversal', () => {
     expect(relatedInvoicePaymentIds(invoices[0], invoices, false)).toEqual(['i1'])
   })
 
-  it('clears lump-linked bills with same party and payment date when voucher exists', () => {
+  it('clears only the voucher bill when there is no ALLOC tag', () => {
     const invoices = [
       { id: 'i1', party_id: 'c1', party_name: 'Buyer', amt_paid: 37643, last_payment_date: '2026-08-15' },
       { id: 'i2', party_id: 'c1', party_name: 'Buyer', amt_paid: 62357, last_payment_date: '2026-08-15' },
       { id: 'i3', party_id: 'c1', party_name: 'Buyer', amt_paid: 0, last_payment_date: '' },
     ] as Invoice[]
 
-    expect(relatedInvoicePaymentIds(invoices[0], invoices, true)).toEqual(['i1', 'i2'])
+    expect(relatedInvoicePaymentIds(invoices[0], invoices, true)).toEqual(['i1'])
   })
 
   it('does not clear other party bills on same date', () => {
@@ -102,5 +103,42 @@ describe('paymentReversal', () => {
     const plan = planPurchasePaymentClear(purchases[1], purchases, vouchers)
     expect(plan.voucherRefIds).toEqual(['p1_PAY'])
     expect(plan.billIds.sort()).toEqual(['p1', 'p2'])
+  })
+
+  it('shrinks a lump receipt to the bills that stay, and deletes a single-bill receipt', () => {
+    const lump = voucher({
+      id: 'v1',
+      ref_id: 'i1_PAY',
+      type: 'RECEIPT',
+      narration: '[ALLOC:i1=100.00|INV-1;i2=50.00|INV-2]',
+      entries: [
+        { accountId: 'b', accountName: 'Bank Account', debit: 150, credit: 0 },
+        { accountId: 'd', accountName: 'Sundry Debtors', debit: 0, credit: 150 },
+      ],
+    })
+    const shrunk = shrinkReceiptForCancelledBill(lump, 'i2')
+    expect(shrunk.action).toBe('update')
+    if (shrunk.action !== 'update') return
+    expect(shrunk.narration).toContain('i1=100.00')
+    expect(shrunk.narration).not.toContain('i2=')
+    expect(shrunk.entries.find((e) => e.accountName.includes('Bank'))?.debit).toBe(100)
+    expect(shrunk.entries.find((e) => e.accountName.includes('Debtors'))?.credit).toBe(100)
+
+    const only = voucher({
+      id: 'v2',
+      ref_id: 'i9_PAY',
+      narration: 'Receipt',
+      entries: [],
+    })
+    expect(shrinkReceiptForCancelledBill(only, 'i9').action).toBe('delete')
+
+    const kept = voucher({
+      id: 'v1',
+      ref_id: 'i1_PAY',
+      type: 'RECEIPT',
+      narration: shrunk.narration,
+      entries: shrunk.entries,
+    })
+    expect(shrinkReceiptForCancelledBill(kept, 'i2').action).toBe('none')
   })
 })

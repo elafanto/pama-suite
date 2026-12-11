@@ -382,12 +382,6 @@ function applyBulkPaymentMode(e: Event) {
   bulkRows.value.forEach((r) => { r.payment = value })
 }
 
-function applyBulkPayStatus(e: Event) {
-  const value = (e.target as HTMLSelectElement).value as PayStatus | ''
-  if (!value) return
-  bulkRows.value.forEach((r) => { r.pay_status = value })
-}
-
 // Totals calculations
 const subtotal = computed(() => {
   return form.items.reduce((sum, item) => {
@@ -711,7 +705,7 @@ async function saveScannedBill(bill: ScannedBillWithFile, reuseStoragePath?: str
     round_off: totals.roundOff,
     grand_total: totals.grandTotal,
     amt_paid: 0,
-    pay_status: 'UNPAID',
+    pay_status: 'UNPAID' as PayStatus,
     notes: bill.grandTotal ? `AI scan total: ₹${bill.grandTotal}` : 'AI multi-bill import',
     update_stock: false,
   })
@@ -799,8 +793,8 @@ async function savePurchase() {
     total_tax: Math.round(totalTax.value * 100) / 100,
     round_off: Math.round(roundOff.value * 100) / 100,
     grand_total: grandTotal.value,
-    amt_paid: form.amt_paid,
-    pay_status: form.pay_status,
+    amt_paid: 0,
+    pay_status: 'UNPAID' as PayStatus,
     notes: form.notes,
     update_stock: !!form.update_stock,
   }
@@ -1064,8 +1058,8 @@ async function saveBulkPurchases() {
       total_tax: totals.totalTax,
       round_off: totals.roundOff,
       grand_total: totals.grandTotal,
-      amt_paid: row.pay_status === 'PAID' ? totals.grandTotal : 0,
-      pay_status: row.pay_status,
+      amt_paid: 0,
+      pay_status: 'UNPAID' as PayStatus,
       notes: row.notes,
       update_stock: false,
     })
@@ -1929,17 +1923,11 @@ onMounted(async () => {
           <h2 class="text-md font-semibold text-slate-800 border-b pb-2 mb-4">Payment & Logging</h2>
           
           <div>
-            <label class="pp-label">Payment Status</label>
-            <select v-model="form.pay_status" class="pp-input" @change="form.amt_paid = (form.pay_status === 'PAID') ? grandTotal : 0">
-              <option value="UNPAID">UNPAID</option>
-              <option value="PARTIAL">PARTIAL PAYMENT</option>
-              <option value="PAID">FULLY PAID</option>
-            </select>
-          </div>
-
-          <div v-if="form.pay_status === 'PARTIAL'">
-            <label class="pp-label">Amount Paid *</label>
-            <input type="number" v-model.number="form.amt_paid" class="pp-input" placeholder="0.00" />
+            <label class="pp-label">Payment</label>
+            <p class="text-sm text-slate-600">
+              Bill save hone pe paisa nahi katega. Payment sirf history ke Record Payment se.
+              <span v-if="editingId"> Is bill pe abhi paid: ₹{{ n2(form.amt_paid || 0) }} ({{ form.pay_status }}).</span>
+            </p>
           </div>
 
           <div>
@@ -2322,12 +2310,8 @@ onMounted(async () => {
           </select>
         </div>
         <div>
-          <label class="pp-label">Default Payment Status</label>
-          <select class="pp-input" @change="applyBulkPayStatus">
-            <option value="">Keep row values</option>
-            <option value="UNPAID">UNPAID</option>
-            <option value="PAID">PAID</option>
-          </select>
+          <label class="pp-label">Payment</label>
+          <p class="text-sm text-slate-600 pt-2">Bulk bill unpaid save hogi. Paisa Record Payment se.</p>
         </div>
         <div class="flex items-end justify-end">
           <button @click="saveBulkPurchases()" class="pp-btn pp-btn-primary w-full md:w-auto">Save All Bills</button>

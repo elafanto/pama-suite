@@ -307,7 +307,7 @@ function payStatusFromOutstanding(docAmount: number, outstanding: number) {
 /** Bills raise FIFO remaining; receipts/payments/write-offs/open advances reduce it. */
 function applyRowToFifo(fifo: FifoAllocState, row: Pick<PartyLedgerRow, 'id' | 'mode' | 'debit' | 'credit'>) {
   const isBillRow = row.id.endsWith(':bill')
-  const isCreditRow = row.id.endsWith(':paid') || row.id.endsWith(':writeoff') || row.id.endsWith(':adv')
+  const isCreditRow = row.id.endsWith(':paid') || row.id.endsWith(':writeoff') || row.id.endsWith(':adv') || row.id.includes(':apply:')
 
   if (isBillRow) {
     if (row.mode === 'customer') {
@@ -349,7 +349,7 @@ function enrichRowsWithBalanceAndOutstanding(
     const fifo = fifoByGroup.get(groupKey)!
 
     const isBillRow = row.id.endsWith(':bill')
-    const isPaymentRow = row.id.endsWith(':paid') || row.id.endsWith(':writeoff')
+    const isPaymentRow = row.id.endsWith(':paid') || row.id.endsWith(':writeoff') || row.id.includes(':apply:')
 
     applyRowToFifo(fifo, row)
 
@@ -514,68 +514,55 @@ export function buildPartyLedger(
       const allocInvs = allocParts
         .map((p) => invoiceById.get(p.id))
         .filter((x): x is Invoice => !!x)
-      const sample = primary || allocInvs[0]
+      const livePrimary = primary && isInvoiceActive(primary) ? primary : undefined
+      const liveAlloc = allocInvs.filter((inv) => isInvoiceActive(inv))
+      const sample = livePrimary || liveAlloc[0]
       if (!sample) continue
-      if (sample.firm_id !== filters.firmId || !isInvoiceActive(sample)) continue
+      if (sample.firm_id !== filters.firmId) continue
       if (!matchesParty(sample.party_id, sample.party_name, filters)) continue
       partyId = sample.party_id
       partyName = sample.party_name || 'Unknown'
-      const payDateEarly = (v.date || '').slice(0, 10)
       if (allocParts.length) {
-        coveredIds = allocParts.map((p) => p.id)
-      } else if (primaryId) {
+        coveredIds = allocParts
+          .map((p) => p.id)
+          .filter((id) => {
+            const inv = invoiceById.get(id)
+            return !!inv && isInvoiceActive(inv)
+          })
+      } else if (livePrimary && primaryId) {
         coveredIds = [primaryId]
-        for (const inv of invoices) {
-          if (inv.id === primaryId || !isInvoiceActive(inv) || inv.firm_id !== filters.firmId) continue
-          if (!matchesParty(inv.party_id, inv.party_name, {
-            firmId: filters.firmId,
-            mode: 'customer',
-            partyId: sample.party_id || undefined,
-            partyName: sample.party_name,
-          })) continue
-          if ((inv.amt_paid || 0) > 0.01 && String(inv.last_payment_date || '').slice(0, 10) === payDateEarly) {
-            coveredIds.push(inv.id)
-          }
-        }
       }
       const billNos = coveredIds
         .map((id) => invoiceById.get(id)?.bill_no || id.slice(0, 8))
         .join(', ')
-      refNo = coveredIds.length > 1 ? `LUMP-${(primaryId || v.id).slice(0, 6)}` : (primary?.bill_no || billNos || v.voucher_no)
+      refNo = coveredIds.length > 1 ? `LUMP-${(primaryId || v.id).slice(0, 6)}` : (livePrimary?.bill_no || billNos || v.voucher_no)
       docId = primaryId || sample.id
     } else {
       const primary = primaryId ? purchaseById.get(primaryId) : undefined
       const allocPurs = allocParts
         .map((p) => purchaseById.get(p.id))
         .filter((x): x is Purchase => !!x)
-      const sample = primary || allocPurs[0]
-      if (!sample || sample.is_deleted) continue
-      if (sample.firm_id !== filters.firmId) continue
+      const livePrimary = primary && !primary.is_deleted ? primary : undefined
+      const liveAlloc = allocPurs.filter((pur) => !pur.is_deleted)
+      const sample = livePrimary || liveAlloc[0]
+      if (!sample || sample.firm_id !== filters.firmId) continue
       if (!matchesParty(sample.supplier_id, sample.supplier_name, filters)) continue
       partyId = sample.supplier_id
       partyName = sample.supplier_name || 'Unknown'
-      const payDateEarly = (v.date || '').slice(0, 10)
       if (allocParts.length) {
-        coveredIds = allocParts.map((p) => p.id)
-      } else if (primaryId) {
+        coveredIds = allocParts
+          .map((p) => p.id)
+          .filter((id) => {
+            const pur = purchaseById.get(id)
+            return !!pur && !pur.is_deleted
+          })
+      } else if (livePrimary && primaryId) {
         coveredIds = [primaryId]
-        for (const pur of purchases) {
-          if (pur.id === primaryId || pur.is_deleted || pur.firm_id !== filters.firmId) continue
-          if (!matchesParty(pur.supplier_id, pur.supplier_name, {
-            firmId: filters.firmId,
-            mode: 'vendor',
-            partyId: sample.supplier_id || undefined,
-            partyName: sample.supplier_name,
-          })) continue
-          if ((pur.amt_paid || 0) > 0.01 && String(pur.last_payment_date || '').slice(0, 10) === payDateEarly) {
-            coveredIds.push(pur.id)
-          }
-        }
       }
       const billNos = coveredIds
         .map((id) => purchaseById.get(id)?.bill_no || id.slice(0, 8))
         .join(', ')
-      refNo = coveredIds.length > 1 ? `LUMP-${(primaryId || v.id).slice(0, 6)}` : (primary?.bill_no || billNos || v.voucher_no)
+      refNo = coveredIds.length > 1 ? `LUMP-${(primaryId || v.id).slice(0, 6)}` : (livePrimary?.bill_no || billNos || v.voucher_no)
       docId = primaryId || sample.id
     }
 
@@ -639,6 +626,14 @@ export function buildPartyLedger(
   }
 
   const warnings: string[] = []
+  for (const adv of advances) {
+    if (adv.firm_id !== filters.firmId || adv.is_deleted || adv.status === 'reversed') continue
+    for (const app of adv.applications || []) {
+      if (round2(app.amount) <= 0.01) continue
+      if (app.bill_kind === 'purchase') billsCoveredByVoucher.add(`vendor:${app.bill_id}`)
+      else billsCoveredByVoucher.add(`customer:${app.bill_id}`)
+    }
+  }
   const warnUnvouchered = (label: string, billNo: string, paid: number) => {
     warnings.push(`${label} ${billNo}: ₹${paid.toLocaleString('en-IN')} paid on the bill, but no payment voucher. Use Repair Payments.`)
   }
@@ -673,29 +668,57 @@ export function buildPartyLedger(
     const mode = adv.direction === 'in' ? 'customer' as const : 'vendor' as const
     if (filters.mode !== 'both' && filters.mode !== mode) continue
     if (!matchesParty(adv.party_id, adv.party_name, filters)) continue
-    if (!inAmountRange(adv.amount, rem, filters)) continue
 
-    seenDocs.add(`advance:${adv.id}`)
-    entries.push({
-      id: `${adv.id}:adv`,
-      docId: adv.id,
-      docType: 'advance',
-      mode,
-      date: adv.date,
-      refNo: `ADV-${adv.id.slice(0, 6)}`,
-      type: adv.direction === 'in' ? 'Customer Advance' : 'Vendor Advance',
-      partyId: adv.party_id,
-      partyName: adv.party_name || 'Unknown',
-      narration: adv.narration
-        ? `Advance open ₹${rem.toLocaleString('en-IN')} — ${adv.narration}`
-        : `Advance open ₹${rem.toLocaleString('en-IN')} (of ₹${round2(adv.amount).toLocaleString('en-IN')})`,
-      debit: adv.direction === 'out' ? rem : 0,
-      credit: adv.direction === 'in' ? rem : 0,
-      amount: round2(adv.amount),
-      paid: round2(adv.amount - rem),
-      outstanding: rem,
-      payStatus: adv.status.toUpperCase(),
-    })
+    if (rem > 0.01 && inAmountRange(adv.amount, rem, filters)) {
+      seenDocs.add(`advance:${adv.id}`)
+      entries.push({
+        id: `${adv.id}:adv`,
+        docId: adv.id,
+        docType: 'advance',
+        mode,
+        date: adv.date,
+        refNo: `ADV-${adv.id.slice(0, 6)}`,
+        type: adv.direction === 'in' ? 'Customer Advance' : 'Vendor Advance',
+        partyId: adv.party_id,
+        partyName: adv.party_name || 'Unknown',
+        narration: adv.narration
+          ? `Advance open ₹${rem.toLocaleString('en-IN')} — ${adv.narration}`
+          : `Advance open ₹${rem.toLocaleString('en-IN')} (of ₹${round2(adv.amount).toLocaleString('en-IN')})`,
+        debit: adv.direction === 'out' ? rem : 0,
+        credit: adv.direction === 'in' ? rem : 0,
+        amount: round2(adv.amount),
+        paid: round2(adv.amount - rem),
+        outstanding: rem,
+        payStatus: adv.status.toUpperCase(),
+      })
+    }
+
+    for (const app of adv.applications || []) {
+      const applied = round2(app.amount)
+      if (applied <= 0.01) continue
+      const appMode = app.bill_kind === 'purchase' ? 'vendor' as const : 'customer' as const
+      if (filters.mode !== 'both' && filters.mode !== appMode) continue
+      if (appMode === 'customer') billsCoveredByVoucher.add(`customer:${app.bill_id}`)
+      else billsCoveredByVoucher.add(`vendor:${app.bill_id}`)
+      entries.push({
+        id: `${adv.id}:apply:${app.bill_id}`,
+        docId: app.bill_id,
+        docType: app.bill_kind === 'purchase' ? 'purchase' : 'invoice',
+        mode: appMode,
+        date: app.date || adv.date,
+        refNo: app.bill_no || `ADV-${adv.id.slice(0, 6)}`,
+        type: 'Advance Applied',
+        partyId: adv.party_id,
+        partyName: adv.party_name || 'Unknown',
+        narration: `Advance applied to ${app.bill_no || 'bill'} ₹${applied.toLocaleString('en-IN')}`,
+        debit: appMode === 'vendor' ? applied : 0,
+        credit: appMode === 'customer' ? applied : 0,
+        amount: applied,
+        paid: applied,
+        outstanding: 0,
+        payStatus: 'PAID',
+      })
+    }
   }
 
   const sorted = entries.sort(compareLedgerRows)

@@ -79,11 +79,13 @@ export function computeStock(
   }
   for (const inv of invoices) {
     if (!isInvoiceActive(inv) || inv.firm_id !== firmId || !billUpdatesStock(inv)) continue
-    if (inv.doc_type !== 'INVOICE' && inv.doc_type !== 'invoice') continue
+    const kind = String(inv.doc_type || 'INVOICE').toUpperCase()
+    const sign = kind === 'CREDIT_NOTE' ? -1 : kind === 'INVOICE' || kind === 'DEBIT_NOTE' ? 1 : 0
+    if (!sign) continue
     for (const l of inv.items || []) {
       const itemId = resolveLineItemId(l.item_id, l.name)
       if (!itemId) continue
-      soldMap.set(itemId, (soldMap.get(itemId) || 0) + (Number(l.qty) || 0))
+      soldMap.set(itemId, (soldMap.get(itemId) || 0) + sign * (Number(l.qty) || 0))
     }
   }
 

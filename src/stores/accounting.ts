@@ -6,10 +6,10 @@ import { useFirmStore } from './firm'
 import { nowISO } from '@/data/util'
 import { isInterstateGst } from '@/services/gst'
 import { isInvoiceActive } from '@/services/invoiceStatus'
-import { isDeliveryChallan } from '@/services/invoiceDoc'
+import { isDeliveryChallan, isCreditNote } from '@/services/invoiceDoc'
 import { invoiceTaxableSales } from '@/services/invoiceTotals'
 import { softDeleteAttachmentsForEntity } from '@/services/documentAttachments'
-import { findCoveringPayVouchers } from '@/services/paymentReversal'
+import { findCoveringPayVouchers, shrinkReceiptForCancelledBill } from '@/services/paymentReversal'
 import type { Voucher, Account, LedgerEntry, Invoice, Purchase } from '@/types/models'
 
 const vouchersRepo = createRepo<Voucher>(db.vouchers)
@@ -180,6 +180,30 @@ export const useAccountingStore = defineStore('accounting', () => {
     await load()
   }
 
+  /** Drop only this bill's share of a lump receipt. Other bills on the same voucher stay. */
+  async function reversePaymentShareForBill(billId: string) {
+    const firmId = useFirmStore().activeFirmId
+    if (!firmId || !billId) return
+    const vouchers = await db.vouchers
+      .where('firm_id')
+      .equals(firmId)
+      .filter((v) => !v.is_deleted && (v.type === 'RECEIPT' || v.type === 'PAYMENT'))
+      .toArray()
+    for (const voucher of findCoveringPayVouchers(billId, vouchers)) {
+      const plan = shrinkReceiptForCancelledBill(voucher, billId)
+      if (plan.action === 'delete') {
+        await softDeleteAttachmentsForEntity('voucher', voucher.id, voucher.firm_id)
+        await vouchersRepo.remove(voucher.id)
+      } else if (plan.action === 'update') {
+        await vouchersRepo.update(voucher.id, {
+          narration: plan.narration,
+          entries: plan.entries,
+        })
+      }
+    }
+    await load()
+  }
+
   async function deleteVoucherById(id: string) {
     const existing = await vouchersRepo.get(id)
     if (!existing) return
@@ -197,7 +221,15 @@ export const useAccountingStore = defineStore('accounting', () => {
     const firmId = bill.firm_id
     const entries: LedgerEntry[] = []
     const isInter = isInterstateGst(bill.gst_type)
-    const isCredit = bill.doc_type !== 'INVOICE' && bill.doc_type !== 'invoice'
+    const isCredit = isCreditNote(bill)
+    const kind = String(bill.doc_type || 'INVOICE').toUpperCase()
+    const docLabel = kind === 'CREDIT_NOTE'
+      ? 'Credit Note'
+      : kind === 'DEBIT_NOTE'
+        ? 'Debit Note'
+        : kind === 'BILL_OF_SUPPLY'
+          ? 'Bill of Supply'
+          : 'Sale'
 
     // Dr Debtors / Cr Sales
     entries.push({
@@ -268,7 +300,7 @@ export const useAccountingStore = defineStore('accounting', () => {
       })
     }
 
-    const narration = `${isCredit ? 'CN/DN' : 'Sale'} — ${bill.party_name} — ${bill.bill_no}`
+    const narration = `${docLabel} — ${bill.party_name} — ${bill.bill_no}`
     await postVoucher(bill.date, 'SALE', narration, entries, bill.id, 'sale')
   }
 
@@ -660,7 +692,7 @@ export const useAccountingStore = defineStore('accounting', () => {
     // then re-post only live invoices.
     for (const inv of invoices.filter((b) => !isInvoiceActive(b))) {
       await reverseLedgerByRef(inv.id)
-      await reverseLedgerByRef(`${inv.id}_PAY`)
+      await reversePaymentShareForBill(inv.id)
     }
     for (const inv of activeInvoices) await postSaleToLedger(inv)
     for (const pur of purchases) await postPurchaseToLedger(pur)
@@ -744,6 +776,7 @@ export const useAccountingStore = defineStore('accounting', () => {
     postVoucher,
     deleteVoucherById,
     reverseLedgerByRef,
+    reversePaymentShareForBill,
     postSaleToLedger,
     postPurchaseToLedger,
     postPaymentVoucher,

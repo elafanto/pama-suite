@@ -566,6 +566,7 @@ function createNoteFromHistory(inv: Invoice, noteType: 'CREDIT_NOTE' | 'DEBIT_NO
     state: inv.ship.state,
   } : { name: '', addr: '', city: '', pin: '', email: '', gstin: '', state: '' }
   form.gst_type = normalizeGstType(inv.gst_type)
+  form.update_stock = !!inv.update_stock
   selectAgainstInvoice(inv)
   activeTab.value = 'new'
   window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -796,7 +797,7 @@ const editedInvoice = computed(() => invoiceStore.list.find((inv) => inv.id === 
 const originalEditQtyByItem = computed(() => {
   const qty = new Map<string, number>()
   const inv = editedInvoice.value
-  if (!inv || inv.doc_type !== 'INVOICE' || !billUpdatesStock(inv)) return qty
+  if (!inv || (inv.doc_type !== 'INVOICE' && inv.doc_type !== 'DEBIT_NOTE') || !billUpdatesStock(inv)) return qty
   for (const line of inv.items || []) {
     const stockRow = findStockRowForLine(stockRows.value, line)
     if (!stockRow) continue
@@ -806,7 +807,7 @@ const originalEditQtyByItem = computed(() => {
 })
 
 const stockGuardWarnings = computed(() => {
-  if (form.doc_type !== 'INVOICE' || !form.update_stock) return []
+  if ((form.doc_type !== 'INVOICE' && form.doc_type !== 'DEBIT_NOTE') || !form.update_stock) return []
 
   const requested = new Map<string, { row: ReturnType<typeof findStockRowForLine>; qty: number }>()
   for (const line of form.items) {
@@ -2091,14 +2092,17 @@ onMounted(async () => {
             </div>
           </div>
           <label
-            v-if="form.doc_type === 'INVOICE'"
+            v-if="form.doc_type === 'INVOICE' || form.doc_type === 'DEBIT_NOTE' || form.doc_type === 'CREDIT_NOTE'"
             class="mx-3 mt-3 flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 cursor-pointer"
           >
             <input v-model="form.update_stock" type="checkbox" class="mt-0.5 rounded" />
             <span class="text-sm text-slate-700">
-              <strong>Stock / inventory se minus karo</strong>
+              <strong v-if="form.doc_type === 'CREDIT_NOTE'">Stock wapas add karo</strong>
+              <strong v-else>Stock / inventory se minus karo</strong>
               <span class="block text-xs text-slate-500 mt-0.5">
-                Sirf tick karne par tracked items ki qty kam hogi. Bina tick ke sirf sales bill / accounting save hogi.
+                <template v-if="form.doc_type === 'CREDIT_NOTE'">Tick karne par linked item ki qty wapas stock mein aayegi.</template>
+                <template v-else-if="form.doc_type === 'DEBIT_NOTE'">Tick karne par linked item ki qty stock se kam hogi.</template>
+                <template v-else>Sirf tick karne par tracked items ki qty kam hogi. Bina tick ke sirf sales bill / accounting save hogi.</template>
               </span>
             </span>
           </label>

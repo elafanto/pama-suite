@@ -328,4 +328,62 @@ describe('party ledger open advances vs outstanding', () => {
     expect(result.totals.outstanding).toBe(0)
     expect(result.rows.find((r) => r.id === 'inv-3:bill')?.outstanding).toBe(0)
   })
+
+  it('keeps outstanding flat when an advance is applied to a bill', () => {
+    const invoices = [
+      invoice({
+        id: 'inv-2',
+        bill_no: 'INV-0002',
+        date: '2026-07-10',
+        grand_total: 10000,
+        amt_paid: 4000,
+        pay_status: 'PARTIAL',
+      }),
+    ]
+    const open = advance({ id: 'adv-open', date: '2026-07-01', amount: 5000, remaining: 5000, direction: 'in' })
+    const applied = advance({
+      id: 'adv-open',
+      date: '2026-07-01',
+      amount: 5000,
+      remaining: 1000,
+      direction: 'in',
+      applications: [{
+        bill_id: 'inv-2',
+        bill_kind: 'invoice',
+        bill_no: 'INV-0002',
+        amount: 4000,
+        date: '2026-07-15',
+      }],
+    })
+
+    const before = buildPartyLedger(invoices, [], { firmId, mode: 'customer', partyId }, [], [open])
+    const after = buildPartyLedger(invoices, [], { firmId, mode: 'customer', partyId }, [], [applied])
+
+    expect(before.totals.outstanding).toBe(5000)
+    expect(after.totals.outstanding).toBe(5000)
+    expect(after.rows.some((r) => r.id === 'adv-open:apply:inv-2')).toBe(true)
+    expect(after.warnings.some((w) => w.includes('INV-0002'))).toBe(false)
+  })
+
+  it('still shows a lump receipt when the primary bill is cancelled and another bill is live', () => {
+    const vouchers = [{
+      id: 'v-live',
+      firm_id: firmId,
+      ref_id: 'inv-dead_PAY',
+      type: 'RECEIPT',
+      date: '2026-08-15',
+      narration: '[ALLOC:inv-dead=40.00|INV-D;inv-live=60.00|INV-L]',
+      is_deleted: false,
+      updated_at: '',
+      entries: [{ accountId: 'b', accountName: 'Bank Account', debit: 100, credit: 0 }],
+    }] as Voucher[]
+    const invoices = [
+      invoice({ id: 'inv-dead', bill_no: 'INV-D', date: '2026-07-01', grand_total: 40, cancelled_at: '2026-08-01' }),
+      invoice({ id: 'inv-live', bill_no: 'INV-L', date: '2026-07-02', grand_total: 60, amt_paid: 60, pay_status: 'PAID' }),
+    ]
+    const result = buildPartyLedger(invoices, [], { firmId, mode: 'customer', partyId }, vouchers)
+    expect(result.rows.some((r) => r.id === 'v-live:paid')).toBe(true)
+    expect(result.totals.credit).toBe(100)
+    expect(result.warnings.some((w) => w.includes('INV-L'))).toBe(false)
+  })
 })

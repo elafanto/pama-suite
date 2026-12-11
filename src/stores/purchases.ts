@@ -21,7 +21,7 @@ import {
   type PaymentSettleReason,
 } from '@/services/partyPaymentAllocation'
 import { usePartyAdvanceStore } from '@/stores/partyAdvances'
-import { findCoveringPayVouchers, planPurchasePaymentClear } from '@/services/paymentReversal'
+import { planPurchasePaymentClear } from '@/services/paymentReversal'
 import { resolvePaymentClearAction } from '@/services/paymentClear'
 import { isSalesMonthLocked, salesMonthLockMessage, salesPeriodFromDate } from '@/services/salesMonthLock'
 import { movePurchaseBillsToFirm, type MovePurchaseBillsResult } from '@/services/purchaseCorrection'
@@ -65,33 +65,6 @@ async function assertBooksMonthWritable(firmId: string, ...dates: Array<string |
   }
 }
 
-async function hasCoveringPayVoucher(billId: string, firmId: string) {
-  const vouchers = await db.vouchers
-    .where('firm_id')
-    .equals(firmId)
-    .filter((v) => !v.is_deleted && (v.type === 'RECEIPT' || v.type === 'PAYMENT'))
-    .toArray()
-  return findCoveringPayVouchers(billId, vouchers).length > 0
-}
-
-async function syncPaymentVoucher(purchase: Purchase) {
-  const accounting = useAccountingStore()
-  const paid = money(Math.max(purchase.amt_paid || 0, 0))
-  if (paid <= 0) {
-    await accounting.reverseLedgerByRef(`${purchase.id}_PAY`)
-    return
-  }
-  await accounting.postPaymentVoucher(
-    purchase.id,
-    'purchase',
-    paid,
-    false,
-    0,
-    purchase.last_payment_date || purchase.received_date || purchase.date,
-    'Recorded on purchase save',
-  )
-}
-
 export const usePurchaseStore = defineStore('purchases', () => {
   const list = ref<Purchase[]>([])
   const loaded = ref(false)
@@ -110,12 +83,13 @@ export const usePurchaseStore = defineStore('purchases', () => {
     const rec = await repo.create({
       ...data,
       supplier_name: withMsPrefix(data.supplier_name),
+      amt_paid: 0,
+      pay_status: 'UNPAID',
       firm_id: firmId,
     } as any)
 
-    // Post to double-entry ledger
+    // Purchase bill is not a payment. Money is only Record Payment.
     await accounting.postPurchaseToLedger(rec)
-    await syncPaymentVoucher(rec)
     await recordPurchaseMovements(rec)
     // Reel / consumable stock confirmed separately in UI.
     await createCapitalAssetsFromPurchase(rec)
@@ -126,9 +100,13 @@ export const usePurchaseStore = defineStore('purchases', () => {
   }
 
   async function update(id: string, patch: Partial<Purchase>) {
-    const namedPatch: Partial<Purchase> = typeof patch.supplier_name === 'string'
-      ? { ...patch, supplier_name: withMsPrefix(patch.supplier_name) }
-      : patch
+    const rest: Partial<Purchase> = { ...patch }
+    delete rest.amt_paid
+    delete rest.pay_status
+    delete rest.last_payment_date
+    const namedPatch: Partial<Purchase> = typeof rest.supplier_name === 'string'
+      ? { ...rest, supplier_name: withMsPrefix(rest.supplier_name) }
+      : rest
     const existing = await repo.get(id)
     const next = existing ? ({ ...existing, ...namedPatch } as Purchase) : undefined
     const reelStockChanged = !!existing && !!next && purchaseReelStockChanged(existing, next)
@@ -145,20 +123,6 @@ export const usePurchaseStore = defineStore('purchases', () => {
         await reversePurchaseConsumables(id)
       }
       await accounting.postPurchaseToLedger(rec)
-      const paidBefore = money(existing.amt_paid || 0)
-      const paidAfter = money(rec.amt_paid || 0)
-      const paidTouched = patch.amt_paid != null && Math.abs(paidBefore - paidAfter) > 0.01
-      const covering = await hasCoveringPayVoucher(existing.id, existing.firm_id)
-      if (covering && paidTouched) {
-        await repo.update(id, {
-          amt_paid: existing.amt_paid,
-          pay_status: existing.pay_status,
-          last_payment_date: existing.last_payment_date,
-        })
-      } else if (!covering && paidTouched) {
-        const refreshed = await repo.get(id)
-        if (refreshed) await syncPaymentVoucher(refreshed)
-      }
       await recordPurchaseMovements(rec)
       await createCapitalAssetsFromPurchase(rec)
       await logActivity(rec.firm_id, 'update', 'purchase', rec.id, `Purchase ${rec.bill_no} updated`)
@@ -438,7 +402,6 @@ export const usePurchaseStore = defineStore('purchases', () => {
       await restoreAttachmentsForEntity('purchase', id, rec.firm_id)
       const accounting = useAccountingStore()
       await accounting.postPurchaseToLedger(rec)
-      await syncPaymentVoucher(rec)
       await recordPurchaseMovements(rec)
       await createCapitalAssetsFromPurchase(rec)
       await logActivity(rec.firm_id, 'restore', 'purchase', id, `Purchase ${rec.bill_no} restored`)

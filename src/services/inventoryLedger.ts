@@ -154,15 +154,19 @@ export async function recordPurchaseMovements(purchase: Purchase): Promise<ItemS
 }
 
 export async function recordInvoiceMovements(invoice: Invoice): Promise<ItemStockMovement[]> {
+  const kind = String(invoice.doc_type || 'INVOICE').toUpperCase()
+  const movesStock = kind === 'INVOICE' || kind === 'DEBIT_NOTE' || kind === 'CREDIT_NOTE'
   if (
     invoice.is_deleted
     || invoice.cancelled_at
     || !billUpdatesStock(invoice)
-    || (invoice.doc_type !== 'INVOICE' && invoice.doc_type !== 'invoice')
+    || !movesStock
   ) {
     return replaceMovementsForRef(invoice.firm_id, 'invoice', 'invoice', invoice.id, [])
   }
 
+  const sign = kind === 'CREDIT_NOTE' ? 1 : -1
+  const reason = kind === 'CREDIT_NOTE' ? 'credit_note_return' : kind === 'DEBIT_NOTE' ? 'debit_note_dispatch' : 'invoice_dispatch'
   const rows = (invoice.items || [])
     .filter((line) => !!line.item_id && Number(line.qty) !== 0)
     .map((line) => ({
@@ -171,11 +175,11 @@ export async function recordInvoiceMovements(invoice: Invoice): Promise<ItemStoc
       source: 'invoice' as const,
       ref_type: 'invoice',
       ref_id: invoice.id,
-      qty_delta: -Math.abs(Number(line.qty) || 0),
+      qty_delta: sign * Math.abs(Number(line.qty) || 0),
       unit: line.unit,
       rate: Number(line.rate) || 0,
-      reason_code: 'invoice_dispatch',
-      notes: invoice.bill_no ? `Invoice ${invoice.bill_no}` : 'Invoice dispatch',
+      reason_code: reason,
+      notes: invoice.bill_no ? `${kind} ${invoice.bill_no}` : kind,
     }))
   return replaceMovementsForRef(invoice.firm_id, 'invoice', 'invoice', invoice.id, rows)
 }

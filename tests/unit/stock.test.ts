@@ -69,12 +69,20 @@ describe('computeStock', () => {
     expect(rows).toHaveLength(0)
   })
 
-  it('ignores credit notes (only INVOICE doc_type reduces stock)', () => {
+  it('credit note puts linked qty back into stock', () => {
     const items = [item({ opening_stock: 100 })]
-    const cn = invoice([{ item_id: 'I1', name: 'Kraft 120', qty: 40 }], { doc_type: 'CREDIT_NOTE' as any })
+    const cn = invoice([{ item_id: 'I1', name: 'Kraft 120', qty: 40 }], { doc_type: 'CREDIT_NOTE' as any, update_stock: true })
     const rows = computeStock(items, [], [cn], FIRM)
-    expect(rows[0].sold).toBe(0)
-    expect(rows[0].onHand).toBe(100)
+    expect(rows[0].sold).toBe(-40)
+    expect(rows[0].onHand).toBe(140)
+  })
+
+  it('debit note reduces stock like a tax invoice', () => {
+    const items = [item({ opening_stock: 100 })]
+    const dn = invoice([{ item_id: 'I1', name: 'Kraft 120', qty: 15 }], { doc_type: 'DEBIT_NOTE' as any, update_stock: true })
+    const rows = computeStock(items, [], [dn], FIRM)
+    expect(rows[0].sold).toBe(15)
+    expect(rows[0].onHand).toBe(85)
   })
 
   it('ignores cancelled invoices so stock is restored', () => {
