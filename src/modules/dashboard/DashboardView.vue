@@ -106,15 +106,37 @@ const recentBills = computed(() => {
     .slice(0, 8) as Invoice[]
 })
 
-const tools = [
-  { to: '/billing',   icon: '🧾', name: 'Billing',    desc: 'GST invoices & sales',  color: 'bg-emerald-100' },
-  { to: '/purchases', icon: '📥', name: 'Purchases',  desc: 'Vendor bills & stock',  color: 'bg-blue-100' },
-  { to: '/reports',   icon: '📈', name: 'Reports',    desc: 'GSTR-1 & outstanding',  color: 'bg-rose-100' },
-  { to: '/boxcalc',   icon: '🧮', name: 'BoxCalc',    desc: 'Corrugated costing',    color: 'bg-indigo-100' },
-  { to: '/feeler-gauge', icon: '📏', name: 'Feeler Gauge', desc: 'Blade combinations', color: 'bg-teal-100' },
-  { to: '/banking',   icon: '🏦', name: 'Banking',    desc: 'RTGS / NEFT emails',    color: 'bg-orange-100' },
-  { to: '/accounting',icon: '📊', name: 'Accounting', desc: 'Ledger & reports',      color: 'bg-violet-100' },
-]
+const dashFocus = ref<'' | 'due' | 'old' | 'reels'>('')
+
+function billDue(inv: Invoice) {
+  if (!isInvoiceActive(inv) || isDeliveryChallan(inv)) return 0
+  if (String(inv.doc_type || 'INVOICE').toUpperCase() === 'CREDIT_NOTE') return 0
+  return Math.max(0, (inv.grand_total || 0) - (inv.amt_paid || 0))
+}
+
+const dueBills = computed(() => {
+  const firmId = firmStore.activeFirmId
+  return invoiceStore.list
+    .filter((b) => b.firm_id === firmId && billDue(b) > 0.01)
+    .sort((a, b) => a.date.localeCompare(b.date))
+})
+
+const oldBills = computed(() => {
+  const cut = new Date()
+  cut.setDate(cut.getDate() - 90)
+  const iso = cut.toISOString().slice(0, 10)
+  return dueBills.value.filter((b) => b.date < iso)
+})
+
+const lowReelList = computed(() =>
+  productionStore.reels
+    .filter((r) => r.firm_id === firmStore.activeFirmId && !r.is_deleted && r.status === 'active' && Number(r.current_weight) > 0 && Number(r.current_weight) <= LOW_REEL_KG)
+    .sort((a, b) => Number(a.current_weight) - Number(b.current_weight)),
+)
+
+function toggleDash(which: 'due' | 'old' | 'reels') {
+  dashFocus.value = dashFocus.value === which ? '' : which
+}
 
 function n2(n: number) {
   return (n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -168,6 +190,60 @@ function moneyClass(n: number, base = 'text-2xl') {
         <RouterLink v-if="stats.lowReels" to="/production" class="text-[11px] text-amber-600 hover:underline mt-0.5 block">
           {{ stats.lowReels }} reels under {{ LOW_REEL_KG }} KG →
         </RouterLink>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
+      <button type="button" class="pp-card p-4 text-left border-l-4 border-red-400" @click="toggleDash('due')">
+        <div class="text-xs font-semibold text-slate-500 uppercase">Baqi lena hai</div>
+        <div class="font-extrabold text-red-600 mt-1 tabular-nums" :class="moneyClass(stats.outstanding, 'text-xl')">₹ {{ n2(stats.outstanding) }}</div>
+        <div class="text-[11px] text-slate-400 mt-0.5">{{ dueBills.length }} bill · tap se list</div>
+      </button>
+      <button type="button" class="pp-card p-4 text-left border-l-4 border-amber-500" @click="toggleDash('old')">
+        <div class="text-xs font-semibold text-slate-500 uppercase">90 din se purani</div>
+        <div class="text-xl font-extrabold text-amber-700 mt-1">{{ oldBills.length }}</div>
+        <div class="text-[11px] text-slate-400 mt-0.5">Baqi wali bill · tap se list</div>
+      </button>
+      <button type="button" class="pp-card p-4 text-left border-l-4 border-orange-400" @click="toggleDash('reels')">
+        <div class="text-xs font-semibold text-slate-500 uppercase">Reel {{ LOW_REEL_KG }} kg se kam</div>
+        <div class="text-xl font-extrabold text-orange-700 mt-1">{{ lowReelList.length }}</div>
+        <div class="text-[11px] text-slate-400 mt-0.5">Tap se list</div>
+      </button>
+    </div>
+
+    <div v-if="dashFocus" class="pp-card p-4 mb-6">
+      <h2 class="text-sm font-bold text-navy mb-2">
+        {{ dashFocus === 'due' ? 'Baqi bills' : dashFocus === 'old' ? '90 din se purani baqi' : 'Kam reel' }}
+      </h2>
+      <div v-if="dashFocus !== 'reels'" class="divide-y text-sm">
+        <RouterLink
+          v-for="b in (dashFocus === 'due' ? dueBills : oldBills).slice(0, 12)"
+          :key="b.id"
+          :to="{ path: '/billing', query: { tab: 'history', party: b.party_name } }"
+          class="flex justify-between gap-3 py-2 no-underline text-navy"
+        >
+          <span class="min-w-0">
+            <span class="font-semibold">{{ b.bill_no }}</span>
+            <span class="block text-xs text-slate-500 truncate">{{ b.party_name }} · {{ b.date }}</span>
+          </span>
+          <span class="font-semibold text-rose-700 shrink-0">₹ {{ n2(billDue(b)) }}</span>
+        </RouterLink>
+        <p v-if="!(dashFocus === 'due' ? dueBills : oldBills).length" class="text-sm text-slate-400 py-2">Koi bill nahi.</p>
+        <p v-else-if="(dashFocus === 'due' ? dueBills : oldBills).length > 12" class="text-xs text-slate-500 pt-2">
+          aur {{ (dashFocus === 'due' ? dueBills : oldBills).length - 12 }} · poori list Sales History me
+        </p>
+      </div>
+      <div v-else class="divide-y text-sm">
+        <RouterLink
+          v-for="reel in lowReelList"
+          :key="reel.id"
+          to="/paper-reels"
+          class="flex justify-between gap-3 py-2 no-underline text-navy"
+        >
+          <span class="font-semibold">{{ reel.reel_no }} <span class="font-normal text-slate-500">{{ reel.deckle_size }} / {{ reel.gsm }} GSM</span></span>
+          <span class="text-amber-800">{{ n2(reel.current_weight) }} KG</span>
+        </RouterLink>
+        <p v-if="!lowReelList.length" class="text-sm text-slate-400 py-2">Koi kam reel nahi.</p>
       </div>
     </div>
 
@@ -271,16 +347,6 @@ function moneyClass(n: number, base = 'text-2xl') {
       </table>
     </div>
 
-    <h2 class="text-sm font-bold text-slate-500 uppercase mb-3">Quick Access</h2>
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-      <RouterLink v-for="t in tools" :key="t.to" :to="t.to"
-        class="pp-card p-5 flex items-start gap-4 hover:shadow-card-lg hover:-translate-y-0.5 transition no-underline">
-        <div :class="['w-12 h-12 rounded-xl flex items-center justify-center text-2xl shrink-0', t.color]">{{ t.icon }}</div>
-        <div>
-          <h2 class="font-bold text-navy">{{ t.name }}</h2>
-          <p class="text-sm text-slate-500">{{ t.desc }}</p>
-        </div>
-      </RouterLink>
     </div>
       </div>
 

@@ -25,7 +25,7 @@ import { isDeliveryChallan } from '@/services/invoiceDoc'
 import type { ActivityLog } from '@/types/models'
 import type { Invoice } from '@/types/models'
 
-const tab = ref<'sales' | 'b2b' | 'b2c' | 'hsn' | 'items' | 'outstanding' | 'cashbook' | 'eway' | 'activity' | 'deleted'>('sales')
+const tab = ref<'sales' | 'b2b' | 'b2c' | 'hsn' | 'items' | 'outstanding' | 'cashbook' | 'eway' | 'json' | 'activity' | 'deleted'>('sales')
 const from = ref('')
 const to = ref('')
 const gstrMonth = ref(new Date().toISOString().slice(0, 7))
@@ -50,6 +50,11 @@ const activityEntityFilter = ref('all')
 const activityPage = ref(1)
 const ACTIVITY_PAGE_SIZE = 50
 
+function reportTabClass(id: typeof tab.value) {
+  return tab.value === id
+    ? 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-accent text-white'
+    : 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600'
+}
 const filteredActivity = computed(() => {
   const q = activitySearch.value.toLowerCase().trim()
   const ef = activityEntityFilter.value
@@ -304,6 +309,7 @@ async function exportGstrOffline() {
 }
 
 async function checkGstrJson() {
+  tab.value = 'json'
   gstrJsonChecking.value = true
   gstrJsonReview.value = null
   gstrJsonReviewError.value = ''
@@ -399,7 +405,7 @@ async function convertGstrExcelToJson(ev: Event) {
       </div>
     </header>
 
-    <div v-if="gstrJsonReview || gstrJsonReviewError" class="pp-card p-4 mb-4 space-y-2 text-sm">
+    <div v-if="tab === 'json'" class="pp-card p-4 mb-4 space-y-2 text-sm">
       <h2 class="font-bold text-navy">GSTR-1 JSON check — {{ gstrMonth }}</h2>
       <p v-if="gstrJsonReviewError" class="text-red-700 whitespace-pre-wrap">{{ gstrJsonReviewError }}</p>
       <template v-else-if="gstrJsonReview">
@@ -424,15 +430,30 @@ async function convertGstrExcelToJson(ev: Event) {
         </button>
         <p v-else class="text-red-700 font-semibold">File download nahi hogi. Pehle upar wali bills theek karo.</p>
       </template>
+      <p v-else class="text-slate-600">Month choose karke upar GSTR-1 JSON dabao. Ruki hui bill ki wajah yahin dikhegi.</p>
     </div>
 
-    <div class="flex flex-wrap gap-1 mb-4 border-b border-slate-200 pb-2">
-      <button v-for="t in [
-        ['sales','Sales & Purchases'],['b2b','GSTR B2B'],['b2c','GSTR B2C'],['hsn','HSN'],['items','Item Sales'],
-        ['outstanding','Outstanding'],['cashbook','Cash Book'],['eway','E-Way'],['activity','Activity'],['deleted','Deleted']
-      ]" :key="t[0]"
-        :class="['px-3 py-1.5 rounded-lg text-xs font-semibold', tab === t[0] ? 'bg-accent text-white' : 'bg-slate-100 text-slate-600']"
-        @click="tab = t[0] as any">{{ t[1] }}</button>
+    <div class="space-y-2 mb-4 border-b border-slate-200 pb-2">
+      <div class="flex flex-wrap items-center gap-1">
+        <span class="w-14 text-[10px] font-bold uppercase text-slate-400">Roz</span>
+        <button type="button" :class="reportTabClass('outstanding')" @click="tab = 'outstanding'">Baqi</button>
+        <button type="button" :class="reportTabClass('sales')" @click="tab = 'sales'">Sales</button>
+        <button type="button" :class="reportTabClass('cashbook')" @click="tab = 'cashbook'">Cash book</button>
+        <button type="button" :class="reportTabClass('items')" @click="tab = 'items'">Items</button>
+      </div>
+      <div class="flex flex-wrap items-center gap-1">
+        <span class="w-14 text-[10px] font-bold uppercase text-slate-400">GST</span>
+        <button type="button" :class="reportTabClass('b2b')" @click="tab = 'b2b'">B2B</button>
+        <button type="button" :class="reportTabClass('b2c')" @click="tab = 'b2c'">B2C</button>
+        <button type="button" :class="reportTabClass('hsn')" @click="tab = 'hsn'">HSN</button>
+        <button type="button" :class="reportTabClass('json')" @click="tab = 'json'">JSON</button>
+        <button type="button" :class="reportTabClass('eway')" @click="tab = 'eway'">E-Way</button>
+      </div>
+      <div class="flex flex-wrap items-center gap-1">
+        <span class="w-14 text-[10px] font-bold uppercase text-slate-400">Purana</span>
+        <button type="button" :class="reportTabClass('activity')" @click="tab = 'activity'">Activity</button>
+        <button type="button" :class="reportTabClass('deleted')" @click="tab = 'deleted'">Deleted</button>
+      </div>
     </div>
 
     <!-- Sales & Purchases summary -->

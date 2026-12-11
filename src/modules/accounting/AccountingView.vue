@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useFirmStore } from '@/stores/firm'
 import { useAccountingStore } from '@/stores/accounting'
 import { useInvoiceStore } from '@/stores/invoices'
@@ -30,6 +31,7 @@ const partyStore = usePartyStore()
 const purchaseStore = usePurchaseStore()
 const partyAdvanceStore = usePartyAdvanceStore()
 const settingsStore = useSettingsStore()
+const route = useRoute()
 
 // Navigation state
 type TabType = 'reports' | 'ledger' | 'partyLedger' | 'debtors' | 'cashbook' | 'vouchers' | 'accounts'
@@ -426,6 +428,20 @@ const partyLedgerOptionRows = computed(() =>
 function partyLedgerOptionKey(option: PartyLedgerPartyOption) {
   return `${option.source}:${option.id || option.name}`
 }
+
+function applyLedgerRoute() {
+  if (String(route.query.tab || '') === 'partyLedger') activeTab.value = 'partyLedger'
+  const id = String(route.query.partyId || '')
+  if (!id) return
+  const opt = partyLedgerOptionRows.value.find((option) => option.id === id)
+  if (opt) partyLedgerPartyKey.value = partyLedgerOptionKey(opt)
+}
+
+watch(
+  () => [route.query.tab, route.query.partyId, partyLedgerOptionRows.value.length],
+  () => applyLedgerRoute(),
+  { immediate: true },
+)
 
 const selectedPartyLedgerOption = computed(() =>
   partyLedgerOptionRows.value.find((option) => partyLedgerOptionKey(option) === partyLedgerPartyKey.value) || null,

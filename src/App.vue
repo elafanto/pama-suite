@@ -14,6 +14,7 @@ const { showBackButton, goBack } = useBrowserBack()
 const auth = useAuthStore()
 const firmStore = useFirmStore()
 const sidebarOpen = ref(false)
+const moreOpen = ref(false)
 const clock = ref('')
 const syncing = ref(false)
 const refreshingApp = ref(false)
@@ -21,6 +22,14 @@ const syncMsg = ref('')
 const syncDiag = ref<SyncDiagnostics>(getSyncDiagnostics())
 const appBuildSha = __APP_BUILD_SHA__
 
+const moreNav = computed(() =>
+  navGroups
+    .map((grp) => ({
+      label: grp.label,
+      items: grp.items.filter((item) => !['/billing', '/purchases', '/accounting'].includes(item.path)),
+    }))
+    .filter((grp) => grp.items.length > 0),
+)
 const cloudLabel = computed(() => {
   if (auth.loading && !auth.initialized) return 'Checking login'
   if (!auth.isConfigured) return 'Local only'
@@ -153,7 +162,7 @@ onUnmounted(() => {
         ←
       </button>
       <button class="lg:hidden text-xl px-1" @click="sidebarOpen = !sidebarOpen" aria-label="Menu">☰</button>
-      <RouterLink to="/dashboard" class="flex min-w-0 max-w-[42vw] items-center gap-2 no-underline sm:max-w-none sm:gap-2.5">
+      <RouterLink to="/dashboard" class="flex min-w-0 flex-1 items-center gap-2 no-underline sm:max-w-none sm:flex-none sm:gap-2.5">
         <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-accent to-teal flex items-center justify-center text-lg shrink-0">🏭</div>
         <div class="leading-tight min-w-0">
           <div class="text-[15px] font-bold text-white truncate">Pama Packaging</div>
@@ -168,7 +177,7 @@ onUnmounted(() => {
         >
           <span class="truncate">Firm: {{ activeFirmLabel }}</span>
         </RouterLink>
-        <div class="flex flex-col items-center shrink-0">
+        <div class="hidden sm:flex flex-col items-center shrink-0">
           <button
             type="button"
             class="pp-btn pp-btn-ghost !py-1 !px-2 text-[10px] !text-sky-100 !bg-white/10 hover:!bg-white/20 border border-white/20 whitespace-nowrap sm:text-xs"
@@ -185,7 +194,7 @@ onUnmounted(() => {
         </div>
         <RouterLink
           :to="cloudTarget"
-          class="inline-flex min-w-0 max-w-[34vw] items-center rounded-lg border border-white/15 bg-white/10 px-2 py-1 text-[10px] font-semibold text-sky-50 no-underline hover:bg-white/20 hover:text-white sm:max-w-[220px] sm:text-[11px]"
+          class="hidden min-w-0 max-w-[34vw] items-center rounded-lg border border-white/15 bg-white/10 px-2 py-1 text-[10px] font-semibold text-sky-50 no-underline hover:bg-white/20 hover:text-white sm:inline-flex sm:max-w-[220px] sm:text-[11px]"
           :title="cloudDetail"
         >
           <span class="truncate">☁️ {{ cloudLabel }}</span>
@@ -260,9 +269,32 @@ onUnmounted(() => {
       <div v-if="sidebarOpen" class="fixed inset-0 bg-black/40 z-20 lg:hidden" @click="sidebarOpen = false"></div>
 
       <!-- Main -->
-      <main class="flex-1 min-w-0 overflow-y-auto bg-[#f0f4f8]">
+      <main class="flex-1 min-w-0 overflow-y-auto bg-[#f0f4f8] pb-16 lg:pb-0">
         <RouterView />
       </main>
+    </div>
+    <nav class="lg:hidden fixed bottom-0 inset-x-0 z-40 grid grid-cols-4 border-t border-white/10 bg-navy text-[11px]">
+      <RouterLink to="/billing" class="py-2.5 text-center no-underline" :class="route.path === '/billing' ? 'text-white font-bold' : 'text-sky-100'">Bill</RouterLink>
+      <RouterLink to="/purchases" class="py-2.5 text-center no-underline" :class="route.path === '/purchases' ? 'text-white font-bold' : 'text-sky-100'">Purchase</RouterLink>
+      <RouterLink :to="{ path: '/accounting', query: { tab: 'partyLedger' } }" class="py-2.5 text-center no-underline" :class="route.path === '/accounting' ? 'text-white font-bold' : 'text-sky-100'">Khata</RouterLink>
+      <button type="button" class="py-2.5 text-sky-100" @click="moreOpen = !moreOpen">Aur</button>
+    </nav>
+    <div v-if="moreOpen" class="lg:hidden fixed inset-0 z-30 bg-black/40" @click="moreOpen = false">
+      <div class="absolute bottom-14 inset-x-0 max-h-[70vh] overflow-y-auto rounded-t-2xl bg-white p-3 shadow-lg" @click.stop>
+        <div v-for="grp in moreNav" :key="grp.label" class="mb-3">
+          <div class="mb-1 px-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">{{ grp.label }}</div>
+          <RouterLink
+            v-for="item in grp.items"
+            :key="item.path"
+            :to="item.path"
+            class="flex items-center gap-2 rounded-lg px-2 py-2 text-sm font-medium text-navy no-underline hover:bg-slate-50"
+            @click="moreOpen = false"
+          >
+            <span class="w-5 text-center">{{ item.icon }}</span>
+            <span>{{ item.title }}</span>
+          </RouterLink>
+        </div>
+      </div>
     </div>
     <PwaInstallPrompt />
     </template>

@@ -4,12 +4,16 @@ import { RouterLink } from 'vue-router'
 import PpModal from '@/components/PpModal.vue'
 import SegmentedFieldInput from '@/components/SegmentedFieldInput.vue'
 import { usePartyStore, type NewParty } from '@/stores/parties'
+import { useInvoiceStore } from '@/stores/invoices'
+import { isInvoiceActive } from '@/services/invoiceStatus'
+import { hidesBillReceivable } from '@/services/invoiceDoc'
 import type { Party, PartyRole } from '@/types/models'
 import { validateGstinForForm, formatGstin } from '@/services/gst'
 import { fetchIfscDetails, findPartyBankDetails, isValidIfsc, toUpperTrim } from '@/services/partyLookup'
 import type { PartyMergeField, PartyMergePreview } from '@/services/partyMerge'
 
 const store = usePartyStore()
+const invoiceStore = useInvoiceStore()
 const search = ref('')
 const roleFilter = ref<'all' | PartyRole>('all')
 const showModal = ref(false)
@@ -235,9 +239,27 @@ function conflictLabel(field: PartyMergeField) {
   return field.replace(/_/g, ' ').toUpperCase()
 }
 
+function n2(n: number) {
+  return (n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })
+}
+
+function partyOutstanding(p: Party) {
+  const name = p.name.trim().toLowerCase()
+  let sum = 0
+  for (const inv of invoiceStore.list) {
+    if (!isInvoiceActive(inv) || hidesBillReceivable(inv)) continue
+    const same = inv.party_id === p.id || inv.party_name.trim().toLowerCase() === name
+    if (!same) continue
+    sum += Math.max(0, (inv.grand_total || 0) - (inv.amt_paid || 0))
+  }
+  return Math.round(sum * 100) / 100
+}
+
 watch([mergeWinnerId, mergeLoserId], () => { void refreshMergePreview() })
 
-onMounted(store.load)
+onMounted(async () => {
+  await Promise.all([store.load(), invoiceStore.load()])
+})
 </script>
 
 <template>
@@ -266,47 +288,34 @@ onMounted(store.load)
       <span class="ml-auto self-center text-sm text-slate-400">{{ filtered.length }} parties</span>
     </div>
 
-    <div class="pp-card overflow-hidden">
-      <table class="w-full text-sm">
-        <thead class="bg-slate-50 text-slate-500 text-xs uppercase">
-          <tr>
-            <th class="text-left font-semibold px-4 py-2.5">Name</th>
-            <th class="text-left font-semibold px-4 py-2.5">Roles</th>
-            <th class="text-left font-semibold px-4 py-2.5 hidden sm:table-cell">GST</th>
-            <th class="text-left font-semibold px-4 py-2.5 hidden md:table-cell">Phone</th>
-            <th class="text-left font-semibold px-4 py-2.5 hidden lg:table-cell">City</th>
-            <th class="text-left font-semibold px-4 py-2.5 hidden md:table-cell">Pay days</th>
-            <th class="text-right font-semibold px-4 py-2.5">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-if="filtered.length === 0">
-            <td colspan="7" class="text-center text-slate-400 py-10">
-              <div class="text-4xl mb-2">👥</div>No parties yet. Click “Add Party”.
-            </td>
-          </tr>
-          <tr v-for="p in filtered" :key="p.id" class="border-t border-slate-100 hover:bg-slate-50">
-            <td class="px-4 py-2.5 font-semibold text-navy">{{ p.name }}</td>
-            <td class="px-4 py-2.5">
-              <span v-for="r in p.roles" :key="r"
-                :class="['pp-badge mr-1', r === 'customer' ? 'bg-emerald-100 text-emerald-700' : 'bg-orange-100 text-orange-700']">
-                {{ r }}
-              </span>
-            </td>
-            <td class="px-4 py-2.5 hidden sm:table-cell font-mono text-sm font-semibold text-slate-700">{{ formatGstin(p.gst) || '—' }}</td>
-            <td class="px-4 py-2.5 hidden md:table-cell text-slate-600">{{ p.phone || '—' }}</td>
-            <td class="px-4 py-2.5 hidden lg:table-cell text-slate-600">{{ p.city || '—' }}</td>
-            <td class="px-4 py-2.5 hidden md:table-cell text-slate-600">
-              {{ p.payment_days == null ? '—' : `${p.payment_days} days` }}
-            </td>
-            <td class="px-4 py-2.5 text-right whitespace-nowrap">
-              <button class="pp-btn pp-btn-ghost !px-2 !py-1 mr-1" title="Merge into another party" @click="openMerge(p)">⇄</button>
-              <button class="pp-btn pp-btn-ghost !px-2 !py-1 mr-1" @click="openEdit(p)">✏️</button>
-              <button class="pp-btn pp-btn-danger !px-2 !py-1" @click="openDelete(p)">🗑️</button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+    <div v-if="filtered.length === 0" class="pp-card p-10 text-center text-slate-400">
+      No parties yet. Click “Add Party”.
+    </div>
+    <div v-else class="grid gap-3">
+      <article v-for="p in filtered" :key="p.id" class="pp-card p-4">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="min-w-0">
+            <h2 class="font-bold text-navy text-base">{{ p.name }}</h2>
+            <p class="text-xs font-mono mt-0.5" :class="!p.is_consumer && !formatGstin(p.gst) ? 'text-rose-700 font-semibold' : 'text-slate-600'">
+              {{ p.is_consumer ? 'Consumer' : (formatGstin(p.gst) || 'GSTIN khali') }}
+              <span v-if="p.state"> · {{ p.state }}</span>
+            </p>
+            <p class="text-sm mt-1" :class="partyOutstanding(p) > 0.01 ? 'font-semibold text-rose-700' : 'text-emerald-700'">
+              Baqi {{ partyOutstanding(p) > 0.01 ? `₹${n2(partyOutstanding(p))}` : '—' }}
+            </p>
+            <p class="text-[11px] text-slate-400 mt-0.5">{{ p.roles.join(' · ') }}<span v-if="p.phone"> · {{ p.phone }}</span></p>
+          </div>
+          <div class="flex gap-2">
+            <RouterLink class="pp-btn pp-btn-primary !py-1.5 !text-xs" :to="{ path: '/billing', query: { tab: 'history', party: p.name } }">Bills</RouterLink>
+            <RouterLink class="pp-btn pp-btn-ghost !py-1.5 !text-xs" :to="{ path: '/accounting', query: { tab: 'partyLedger', partyId: p.id } }">Khata</RouterLink>
+          </div>
+        </div>
+        <div class="flex gap-2 mt-3">
+          <button class="pp-btn pp-btn-ghost !py-1 !text-xs" @click="openEdit(p)">Edit</button>
+          <button class="pp-btn pp-btn-ghost !py-1 !text-xs" @click="openMerge(p)">Merge</button>
+          <button class="pp-btn pp-btn-danger !py-1 !text-xs" @click="openDelete(p)">Delete</button>
+        </div>
+      </article>
     </div>
 
     <PpModal

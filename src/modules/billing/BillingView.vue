@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useFirmStore } from '@/stores/firm'
 import { usePartyStore, type NewParty } from '@/stores/parties'
 import { useItemStore, type NewItem } from '@/stores/items'
@@ -116,8 +117,30 @@ const lockMonthLocked = computed(() => firmStore.isSalesLocked(lockMonth.value))
 const lockedMonthsList = computed(() => firmStore.lockedSalesMonths)
 const statusFilter = ref<'all' | PayStatus | 'cancelled'>('all')
 const hideCancelled = ref(false)
-const histFrom = ref('')
-const histTo = ref('')
+function monthBounds(d = new Date()) {
+  const y = d.getFullYear()
+  const m = d.getMonth()
+  const mm = String(m + 1).padStart(2, '0')
+  const last = String(new Date(y, m + 1, 0).getDate()).padStart(2, '0')
+  return { from: `${y}-${mm}-01`, to: `${y}-${mm}-${last}` }
+}
+const openingMonth = monthBounds()
+const histFrom = ref(openingMonth.from)
+const histTo = ref(openingMonth.to)
+const historyIsAll = computed(() => !histFrom.value && !histTo.value)
+const historyIsMonth = computed(() => {
+  const r = monthBounds()
+  return histFrom.value === r.from && histTo.value === r.to
+})
+function showThisMonthHistory() {
+  const r = monthBounds()
+  histFrom.value = r.from
+  histTo.value = r.to
+}
+function showAllHistory() {
+  histFrom.value = ''
+  histTo.value = ''
+}
 const histCustomer = ref('')
 const selectedHistoryIds = ref<string[]>([])
 const bulkPdfCopy = ref<InvoicePdfCopy>('office')
@@ -142,6 +165,9 @@ const dangerModal = ref<{
   typedPhrase: string
 } | null>(null)
 const dangerMenuId = ref<string | null>(null)
+const gstHint = ref<Invoice | null>(null)
+const payMore = ref(false)
+const route = useRoute()
 
 // Outstanding Payment Modal State
 const showPaymentModal = ref(false)
@@ -945,6 +971,31 @@ const gstinFeedback = computed(() => {
   return { ok: false, msg: '⚠ Invalid GSTIN format' }
 })
 
+const buyerTaxLine = computed(() => {
+  const p = formSelectedParty.value
+  const gst = formatGstin(p?.gst || buyerGstin.value)
+  const stateRaw = p?.state || (form.sameAsBuyer ? '' : form.ship.state) || (gst ? gst.slice(0, 2) : '')
+  const stateName = stateRaw ? getStateName(stateRaw) : ''
+  const stateText = stateName && stateName !== 'Unknown' ? stateName : (stateRaw || 'state khali')
+  if (p?.is_consumer) return `Consumer · ${stateText}`
+  return `GSTIN ${gst || 'khali'} · ${stateText}`
+})
+
+const buyerTaxMissing = computed(() => {
+  if (!form.party_name.trim()) return false
+  const p = formSelectedParty.value
+  const gst = formatGstin(p?.gst || buyerGstin.value)
+  const stateRaw = p?.state || (form.sameAsBuyer ? '' : form.ship.state) || ''
+  if (!stateRaw && !(gst && gst.length >= 2)) return true
+  if (p?.is_consumer) return false
+  return !gst
+})
+
+function historyDue(inv: Invoice) {
+  if (hidesBillReceivable(inv)) return 0
+  return Math.round(((inv.grand_total || 0) - (inv.amt_paid || 0)) * 100) / 100
+}
+
 function openQuickCust() {
   Object.assign(quickCust, {
     name: form.party_name.trim() || '', roles: ['customer'], gst: '', phone: '', email: '', addr: '',
@@ -1550,6 +1601,7 @@ function openPaymentModal(inv: Invoice) {
   paySettleReason.value = 'settlement'
   payMode.value = 'bank'
   payUtr.value = ''
+  payMore.value = false
   showPaymentModal.value = true
   void partyAdvanceStore.load()
 }
@@ -1826,6 +1878,15 @@ onMounted(async () => {
       templatesList.value = (JSON.parse(saved) as (Template & { deletedAt?: string })[]).filter(t => !t.deletedAt)
     } catch { templatesList.value = [] }
   }
+
+  const qParty = String(route.query.party || '')
+  if (qParty) {
+    histCustomer.value = qParty
+    showAllHistory()
+    activeTab.value = 'history'
+  } else if (route.query.tab === 'history') {
+    activeTab.value = 'history'
+  }
 })
 </script>
 
@@ -1867,7 +1928,7 @@ onMounted(async () => {
     </header>
 
     <!-- TAB 1: NEW BILL FORM -->
-    <div v-if="activeTab === 'new'" class="grid grid-cols-1 lg:grid-cols-4 gap-3">
+    <div v-if="activeTab === 'new'" class="grid grid-cols-1 lg:grid-cols-4 gap-3 pb-24 lg:pb-0">
       <!-- Autocompletes -->
       <datalist id="customerList">
         <option v-for="c in partyStore.list.filter(p => !p.is_deleted)" :key="c.id" :value="c.name" />
@@ -1990,6 +2051,9 @@ onMounted(async () => {
                 <button type="button" class="pp-btn pp-btn-ghost !px-1.5 !py-0.5 text-[11px]" @click="openQuickCust">+ Add</button>
               </div>
               <input v-model="form.party_name" list="customerList" @input="handleCustSelect" class="pp-input !py-1.5 !text-sm" placeholder="Search or type buyer name..." />
+              <p v-if="form.party_name.trim()" class="text-xs mt-1 font-semibold" :class="buyerTaxMissing ? 'text-rose-700' : 'text-slate-700'">
+                {{ buyerTaxLine }}
+              </p>
               <p v-if="gstinFeedback.msg" class="text-[10px] mt-0.5" :class="gstinFeedback.ok ? 'text-emerald-600' : 'text-amber-600'">{{ gstinFeedback.msg }}</p>
               <div v-if="partyBillHint" class="mt-1 rounded border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] text-slate-600 space-y-0.5">
                 <p>Outstanding now: <strong class="text-rose-700">₹{{ n2(partyBillHint.outstanding) }}</strong>
@@ -2407,6 +2471,23 @@ onMounted(async () => {
       </div>
     </div>
 
+    <div
+      v-if="activeTab === 'new'"
+      class="lg:hidden fixed bottom-14 inset-x-0 z-30 flex items-center gap-3 border-t border-slate-200 bg-white px-3 py-2 shadow-[0_-4px_12px_rgba(0,0,0,0.08)]"
+    >
+      <div class="min-w-0 text-[11px] leading-tight text-slate-600">
+        <div>Taxable ₹{{ n2(taxableTotal) }}</div>
+        <div>GST ₹{{ n2(totalTax) }}</div>
+      </div>
+      <div class="font-bold text-navy tabular-nums">₹{{ n2(grandTotal) }}</div>
+      <button
+        type="button"
+        class="pp-btn pp-btn-primary ml-auto !py-2"
+        :disabled="savingInvoice || formMonthLocked"
+        @click="saveInvoice"
+      >{{ savingInvoice ? '…' : 'Save' }}</button>
+    </div>
+
     <!-- TAB 2: SALES HISTORY -->
     <div v-if="activeTab === 'history'" class="space-y-4">
       <div class="pp-card p-3 flex flex-wrap gap-3 items-end bg-amber-50/60 border-amber-100">
@@ -2440,6 +2521,8 @@ onMounted(async () => {
       </div>
 
       <div class="flex gap-3 flex-wrap items-end">
+        <button type="button" class="pp-btn !text-xs" :class="historyIsMonth ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="showThisMonthHistory">Is mahine</button>
+        <button type="button" class="pp-btn !text-xs" :class="historyIsAll ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="showAllHistory">Saari</button>
         <input v-model="search" class="pp-input max-w-xs" placeholder="Search Bill No / Client..." />
         <input v-model="histFrom" type="date" class="pp-input !w-36" title="From date" />
         <input v-model="histTo" type="date" class="pp-input !w-36" title="To date" />
@@ -2498,7 +2581,7 @@ onMounted(async () => {
         <table class="w-full text-sm min-w-[900px]">
           <thead class="bg-slate-50 text-slate-500 text-xs uppercase font-semibold">
             <tr>
-              <th class="w-8 px-2 py-2.5 text-center">
+              <th class="sticky left-0 z-20 w-8 bg-slate-50 px-2 py-2.5 text-center">
                 <input
                   type="checkbox"
                   title="Select all bills in this list"
@@ -2507,9 +2590,9 @@ onMounted(async () => {
                   @change="toggleHistorySelectAll"
                 />
               </th>
+              <th class="sticky left-8 z-20 bg-slate-50 px-3 py-2.5 min-w-[6.5rem]" :class="salesSort.thClass('bill_no')" @click="salesSort.toggle('bill_no')">Bill No{{ salesSort.indicator('bill_no') }}</th>
+              <th class="sticky left-[8.5rem] z-20 bg-slate-50 px-3 py-2.5 min-w-[8rem] shadow-[4px_0_6px_-4px_rgba(15,23,42,0.35)]" :class="salesSort.thClass('party_name')" @click="salesSort.toggle('party_name')">Party{{ salesSort.indicator('party_name') }}</th>
               <th class="px-4 py-2.5" :class="salesSort.thClass('date')" @click="salesSort.toggle('date', 'desc')">Date{{ salesSort.indicator('date') }}</th>
-              <th class="px-4 py-2.5" :class="salesSort.thClass('bill_no')" @click="salesSort.toggle('bill_no')">Bill No{{ salesSort.indicator('bill_no') }}</th>
-              <th class="px-4 py-2.5" :class="salesSort.thClass('party_name')" @click="salesSort.toggle('party_name')">Client Name{{ salesSort.indicator('party_name') }}</th>
               <th class="px-4 py-2.5" :class="salesSort.thClass('grand_total', 'right')" @click="salesSort.toggle('grand_total', 'desc')">Total{{ salesSort.indicator('grand_total') }}</th>
               <th class="px-4 py-2.5" :class="salesSort.thClass('amt_paid', 'right')" @click="salesSort.toggle('amt_paid', 'desc')">Paid{{ salesSort.indicator('amt_paid') }}</th>
               <th class="px-4 py-2.5" :class="salesSort.thClass('outstanding', 'right')" @click="salesSort.toggle('outstanding', 'desc')">Outstanding{{ salesSort.indicator('outstanding') }}</th>
@@ -2524,19 +2607,11 @@ onMounted(async () => {
                 <div class="text-4xl mb-2">🧾</div>No invoices found.
               </td>
             </tr>
-            <tr v-for="inv in filteredInvoices" :key="inv.id" class="border-t border-slate-100 hover:bg-slate-50/50" :class="{ 'bg-slate-50/80': isInvoiceCancelled(inv) }">
-              <td class="px-2 py-2.5 text-center">
+            <tr v-for="inv in filteredInvoices" :key="inv.id" class="group border-t border-slate-100 hover:bg-slate-50/50" :class="{ 'bg-slate-50/80': isInvoiceCancelled(inv) }">
+              <td class="sticky left-0 z-10 px-2 py-2.5 text-center group-hover:bg-slate-50" :class="isInvoiceCancelled(inv) ? 'bg-slate-100' : 'bg-white'">
                 <input type="checkbox" :checked="selectedHistoryIds.includes(inv.id)" @change="toggleHistorySelect(inv.id)" />
               </td>
-              <td class="px-4 py-2.5 text-slate-500">
-                {{ inv.date }}
-                <span
-                  v-if="firmStore.isSalesLocked(inv.date)"
-                  class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold"
-                  title="Sales month locked"
-                >🔒</span>
-              </td>
-              <td class="px-4 py-2.5 font-bold text-navy">
+              <td class="sticky left-8 z-10 px-3 py-2.5 font-bold text-navy min-w-[6.5rem] group-hover:bg-slate-50" :class="isInvoiceCancelled(inv) ? 'bg-slate-100' : 'bg-white'">
                 {{ inv.bill_no }}
                 <span
                   v-if="isDeliveryChallan(inv)"
@@ -2551,21 +2626,29 @@ onMounted(async () => {
                   class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-slate-700 text-white font-semibold uppercase tracking-wide"
                 >Cancelled</span>
               </td>
-              <td class="px-4 py-2.5">{{ inv.party_name }}</td>
+              <td class="sticky left-[8.5rem] z-10 px-3 py-2.5 min-w-[8rem] shadow-[4px_0_6px_-4px_rgba(15,23,42,0.25)] group-hover:bg-slate-50" :class="isInvoiceCancelled(inv) ? 'bg-slate-100' : 'bg-white'">{{ inv.party_name }}</td>
+              <td class="px-4 py-2.5 text-slate-500">
+                {{ inv.date }}
+                <span
+                  v-if="firmStore.isSalesLocked(inv.date)"
+                  class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold"
+                  title="Sales month locked"
+                >🔒</span>
+              </td>
               <td class="px-4 py-2.5 text-right font-semibold text-slate-700">₹{{ inv.grand_total.toLocaleString('en-IN') }}</td>
               <td class="px-4 py-2.5 text-right" :class="hidesBillReceivable(inv) ? 'text-slate-400' : 'text-emerald-600'">
                 {{ hidesBillReceivable(inv) ? '—' : `₹${(inv.amt_paid || 0).toLocaleString('en-IN')}` }}
               </td>
               <td
                 class="px-4 py-2.5 text-right font-semibold"
-                :class="hidesBillReceivable(inv) ? 'text-slate-400' : 'text-rose-600'"
+                :class="hidesBillReceivable(inv) || historyDue(inv) <= 0.01 ? 'text-emerald-700' : 'text-rose-600'"
                 :title="isDeliveryChallan(inv)
                   ? 'Job-work delivery challan — not a receivable'
                   : isCreditNote(inv)
                     ? 'Credit note — not a receivable outstanding'
                     : undefined"
               >
-                {{ hidesBillReceivable(inv) ? '—' : `₹${(inv.grand_total - (inv.amt_paid || 0)).toLocaleString('en-IN')}` }}
+                {{ hidesBillReceivable(inv) || historyDue(inv) <= 0.01 ? '—' : `₹${historyDue(inv).toLocaleString('en-IN')}` }}
               </td>
               <td class="px-4 py-2.5 text-center">
                 <span
@@ -2592,89 +2675,85 @@ onMounted(async () => {
                   <span v-if="inv.ledger_pending" class="block text-[10px] text-rose-700">Ledger pending</span>
                 </span>
               </td>
-              <td class="px-3 py-2.5 text-[11px] leading-snug max-w-[9.5rem]" :title="gstrBillHistoryLabel(inv).reason || gstrBillHistoryLabel(inv).text">
-                <span :class="gstrBillHistoryLabel(inv).inJson ? 'font-semibold text-emerald-700' : 'font-semibold text-rose-700'">
+              <td class="px-3 py-2.5 text-[11px] leading-snug max-w-[9.5rem]">
+                <button
+                  type="button"
+                  class="text-left"
+                  :class="gstrBillHistoryLabel(inv).inJson ? 'font-semibold text-emerald-700' : 'font-semibold text-rose-700 underline'"
+                  @click="gstHint = inv"
+                >
                   {{ gstrBillHistoryLabel(inv).text }}
-                </span>
+                </button>
               </td>
               <td class="px-4 py-2.5 text-right whitespace-nowrap">
                 <div class="inline-flex items-center justify-end gap-1 relative">
                   <button
                     v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv)"
                     @click="openPaymentModal(inv)"
-                    class="pp-btn pp-btn-ghost !px-2 !py-1 text-xs"
-                    title="Record Payment"
-                  >💳</button>
-                  <button
-                    v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv) && (inv.amt_paid || 0) > 0"
-                    type="button"
-                    class="pp-btn pp-btn-ghost !px-2 !py-1 text-xs text-rose-700"
-                    title="Remove recorded payment"
-                    @click="clearInvoicePayment(inv)"
-                  >↩️</button>
-                  <button @click="openPrintPreview(inv)" class="pp-btn pp-btn-ghost !px-2 !py-1 text-xs" title="Preview">👁️</button>
-                  <button @click="downloadPDF(inv)" class="pp-btn pp-btn-primary !px-2 !py-1 text-xs font-semibold" title="Download PDF">PDF</button>
-                  <button
-                    v-if="isInvoiceActive(inv) && isEwayEligible(inv)"
-                    @click="downloadEwayForHistoryBill(inv)"
-                    class="pp-btn pp-btn-ghost !px-2 !py-1 text-xs"
-                    title="Download E-Way JSON"
-                  >🚚</button>
-                  <button
-                    v-if="isInvoiceActive(inv)"
-                    @click="editInvoice(inv)"
-                    class="pp-btn pp-btn-ghost !px-2 !py-1 text-xs"
-                    :disabled="firmStore.isSalesLocked(inv.date)"
-                    :title="firmStore.isSalesLocked(inv.date) ? 'Month locked' : 'Edit Bill'"
-                  >✏️</button>
-                  <button @click="copyInvoice(inv)" class="pp-btn pp-btn-ghost !px-2 !py-1 text-xs" title="Copy Draft">📋</button>
-                  <button
-                    v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)"
-                    type="button"
-                    class="pp-btn pp-btn-ghost !px-2 !py-1 text-xs text-violet-800"
-                    title="Create Credit Note against this bill"
-                    @click="createNoteFromHistory(inv, 'CREDIT_NOTE')"
-                  >CN</button>
-                  <button
-                    v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)"
-                    type="button"
-                    class="pp-btn pp-btn-ghost !px-2 !py-1 text-xs text-violet-800"
-                    title="Create Debit Note against this bill"
-                    @click="createNoteFromHistory(inv, 'DEBIT_NOTE')"
-                  >DN</button>
-                  <button
-                    v-if="isInvoiceActive(inv)"
-                    @click="cancelInvoice(inv)"
-                    class="pp-btn pp-btn-danger !px-2 !py-1 text-xs"
-                    :disabled="firmStore.isSalesLocked(inv.date)"
-                    :title="firmStore.isSalesLocked(inv.date) ? 'Month locked' : 'Cancel Bill'"
-                  >Cancel</button>
+                    class="pp-btn pp-btn-primary !px-2 !py-1 text-xs"
+                  >Paisa</button>
+                  <button @click="downloadPDF(inv)" class="pp-btn pp-btn-ghost !px-2 !py-1 text-xs font-semibold">PDF</button>
                   <button
                     type="button"
                     class="pp-btn pp-btn-ghost !px-2 !py-1 text-xs"
-                    title="More actions"
                     @click="dangerMenuId = dangerMenuId === inv.id ? null : inv.id"
                   >⋯</button>
                   <div
                     v-if="dangerMenuId === inv.id"
-                    class="absolute right-0 top-full mt-1 z-20 min-w-[11rem] rounded-lg border border-slate-200 bg-white shadow-lg text-left py-1"
+                    class="absolute right-0 top-full mt-1 z-20 min-w-[12rem] rounded-lg border border-slate-200 bg-white shadow-lg text-left py-1"
                   >
+                    <button type="button" class="w-full px-3 py-2 text-xs text-left hover:bg-slate-50" @click="openPrintPreview(inv); dangerMenuId = null">Preview</button>
+                    <button
+                      v-if="isInvoiceActive(inv) && isEwayEligible(inv)"
+                      type="button"
+                      class="w-full px-3 py-2 text-xs text-left hover:bg-slate-50"
+                      @click="downloadEwayForHistoryBill(inv); dangerMenuId = null"
+                    >E-Way JSON</button>
+                    <button
+                      v-if="isInvoiceActive(inv)"
+                      type="button"
+                      class="w-full px-3 py-2 text-xs text-left hover:bg-slate-50 disabled:opacity-40"
+                      :disabled="firmStore.isSalesLocked(inv.date)"
+                      @click="editInvoice(inv); dangerMenuId = null"
+                    >Edit</button>
+                    <button type="button" class="w-full px-3 py-2 text-xs text-left hover:bg-slate-50" @click="copyInvoice(inv); dangerMenuId = null">Copy</button>
+                    <button
+                      v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)"
+                      type="button"
+                      class="w-full px-3 py-2 text-xs text-left hover:bg-slate-50"
+                      @click="createNoteFromHistory(inv, 'CREDIT_NOTE'); dangerMenuId = null"
+                    >Credit note</button>
+                    <button
+                      v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)"
+                      type="button"
+                      class="w-full px-3 py-2 text-xs text-left hover:bg-slate-50"
+                      @click="createNoteFromHistory(inv, 'DEBIT_NOTE'); dangerMenuId = null"
+                    >Debit note</button>
+                    <button
+                      v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv) && (inv.amt_paid || 0) > 0"
+                      type="button"
+                      class="w-full px-3 py-2 text-xs text-left text-rose-700 hover:bg-rose-50"
+                      @click="clearInvoicePayment(inv); dangerMenuId = null"
+                    >Payment hatao</button>
                     <button
                       v-if="isInvoiceCancelled(inv)"
                       type="button"
-                      class="w-full px-3 py-2 text-xs text-left hover:bg-amber-50 text-amber-900"
+                      class="w-full px-3 py-2 text-xs text-left text-amber-900 hover:bg-amber-50"
                       @click="openUncancelModal(inv)"
-                    >
-                      Un-cancel…
-                    </button>
+                    >Un-cancel…</button>
+                    <button
+                      v-if="isInvoiceActive(inv)"
+                      type="button"
+                      class="w-full px-3 py-2 text-xs text-left font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-40"
+                      :disabled="firmStore.isSalesLocked(inv.date)"
+                      @click="cancelInvoice(inv)"
+                    >Cancel</button>
                     <button
                       type="button"
-                      class="w-full px-3 py-2 text-xs text-left hover:bg-red-50 text-red-700"
+                      class="w-full px-3 py-2 text-xs text-left text-red-700 hover:bg-red-50"
                       :disabled="firmStore.isSalesLocked(inv.date)"
                       @click="openHardDeleteModal(inv)"
-                    >
-                      Hard delete…
-                    </button>
+                    >Hard delete…</button>
                   </div>
                 </div>
               </td>
@@ -2834,57 +2913,66 @@ onMounted(async () => {
             <label class="pp-label">Receipt Date</label>
             <input v-model="payDate" type="date" class="pp-input" />
           </div>
-          <div>
-            <label class="pp-label">Allocation</label>
-            <select v-model="payAllocMode" class="pp-input" :disabled="payWriteOff">
-              <option value="fifo">Oldest bills first (FIFO)</option>
-              <option value="primary_then_fifo">This bill first, then FIFO</option>
-              <option value="primary_only">This bill only</option>
-            </select>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" class="pp-btn !text-xs" :class="payAllocMode === 'primary_only' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="payAllocMode = 'primary_only'">Sirf is bill pe</button>
+            <button type="button" class="pp-btn !text-xs" :class="payAllocMode === 'fifo' || payAllocMode === 'primary_then_fifo' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="payAllocMode = 'fifo'">Purani bills pe</button>
           </div>
-          <label v-if="payOpenAdvance > 0.01" class="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 cursor-pointer">
-            <input v-model="payApplyAdvance" type="checkbox" class="mt-0.5 rounded" />
-            <span class="text-xs text-emerald-900">
-              <strong>Pehle open advance apply karo</strong>
-              <span class="block mt-0.5">FIFO se advance use hoga; baaki amount bank/cash receipt banega.</span>
-            </span>
-          </label>
-          <div v-if="payPreview.excess > 0.01 && !payWriteOff">
-            <label class="pp-label">Excess amount</label>
-            <select v-model="payExcessAction" class="pp-input">
-              <option value="advance">Save as customer advance</option>
-              <option value="ignore">Ignore (sirf bills pe apply)</option>
-              <option value="block">Block — amount kam karo</option>
-            </select>
-          </div>
-          <div class="p-3 bg-amber-50 border border-amber-200 rounded-lg space-y-2">
-            <label class="flex items-start gap-2 cursor-pointer">
-              <input type="checkbox" v-model="payWriteOff" id="payWriteOff" class="mt-0.5 rounded border-slate-300 text-accent" />
-              <span>
-                <span class="text-xs font-bold text-amber-800">Short payment — bill PAID close karo</span>
-                <span class="block text-[11px] text-amber-700 mt-0.5">Poora paisa nahi aaya lekin bill clear dikhana hai (settlement / write-off).</span>
-              </span>
-            </label>
-            <div v-if="payWriteOff">
-              <label class="pp-label">Close reason</label>
-              <select v-model="paySettleReason" class="pp-input">
-                <option value="settlement">Settlement discount</option>
-                <option value="bad_debt">Bad debt write-off</option>
-                <option value="round_off">Round-off</option>
+          <button type="button" class="text-xs font-semibold text-accent underline text-left" @click="payMore = !payMore">
+            {{ payMore ? 'Aur options band' : 'Aur options' }}
+          </button>
+          <div v-if="payMore" class="space-y-3">
+            <div>
+              <label class="pp-label">Purani bills ka tareeka</label>
+              <select v-model="payAllocMode" class="pp-input" :disabled="payWriteOff">
+                <option value="fifo">Sabse purani pehle</option>
+                <option value="primary_then_fifo">Pehle yeh bill, phir purani</option>
+                <option value="primary_only">Sirf is bill pe</option>
               </select>
             </div>
-          </div>
-          <div>
-            <label class="pp-label">Note (optional)</label>
-            <input v-model="payNote" class="pp-input" placeholder="UTR / cheque / remark" />
+            <label v-if="payOpenAdvance > 0.01" class="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 cursor-pointer">
+              <input v-model="payApplyAdvance" type="checkbox" class="mt-0.5 rounded" />
+              <span class="text-xs text-emerald-900">
+                <strong>Pehle open advance apply karo</strong>
+                <span class="block mt-0.5">FIFO se advance use hoga; baaki amount bank/cash receipt banega.</span>
+              </span>
+            </label>
+            <div v-if="payPreview.excess > 0.01 && !payWriteOff">
+              <label class="pp-label">Excess amount</label>
+              <select v-model="payExcessAction" class="pp-input">
+                <option value="advance">Save as customer advance</option>
+                <option value="ignore">Ignore (sirf bills pe apply)</option>
+                <option value="block">Block — amount kam karo</option>
+              </select>
+            </div>
+            <div class="p-3 bg-amber-50 border border-amber-200 rounded-lg space-y-2">
+              <label class="flex items-start gap-2 cursor-pointer">
+                <input type="checkbox" v-model="payWriteOff" id="payWriteOff" class="mt-0.5 rounded border-slate-300 text-accent" />
+                <span>
+                  <span class="text-xs font-bold text-amber-800">Short payment — bill PAID close karo</span>
+                  <span class="block text-[11px] text-amber-700 mt-0.5">Poora paisa nahi aaya lekin bill clear dikhana hai (settlement / write-off).</span>
+                </span>
+              </label>
+              <div v-if="payWriteOff">
+                <label class="pp-label">Close reason</label>
+                <select v-model="paySettleReason" class="pp-input">
+                  <option value="settlement">Settlement discount</option>
+                  <option value="bad_debt">Bad debt write-off</option>
+                  <option value="round_off">Round-off</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label class="pp-label">Note (optional)</label>
+              <input v-model="payNote" class="pp-input" placeholder="UTR / cheque / remark" />
+            </div>
           </div>
         </div>
-        <div v-if="payAmount > 0" class="rounded-lg border border-navy/20 bg-sky-50 p-3 space-y-1">
-          <p class="text-[11px] font-bold uppercase tracking-wide text-navy">Save se pehle yeh lagega</p>
-          <p v-if="payAdvanceSlice > 0.01" class="text-xs text-slate-800">
+        <div v-if="payAmount > 0" class="rounded-lg border-2 border-navy/30 bg-sky-50 p-3 space-y-1">
+          <p class="text-xs font-bold uppercase tracking-wide text-navy">Save se pehle yeh lagega</p>
+          <p v-if="payAdvanceSlice > 0.01" class="text-sm text-slate-800">
             {{ payInvoice?.bill_no }} → ₹{{ n2(payAdvanceSlice) }} (advance)
           </p>
-          <p v-for="row in payPreview.allocations" :key="row.id" class="text-xs text-slate-800">
+          <p v-for="row in payPreview.allocations" :key="row.id" class="text-sm font-semibold text-slate-800">
             {{ row.billNo }} → ₹{{ n2(row.amount) }}
           </p>
           <p v-if="!payPreview.allocations.length && payAdvanceSlice <= 0.01" class="text-xs text-slate-700">
@@ -2896,6 +2984,25 @@ onMounted(async () => {
         <div class="flex justify-end gap-2 pt-2 border-t border-slate-200">
           <button @click="showPaymentModal = false" class="pp-btn pp-btn-ghost">Cancel</button>
           <button @click="savePayment" class="pp-btn pp-btn-primary">Record Payment</button>
+        </div>
+      </div>
+    </PpModal>
+
+    <PpModal v-if="gstHint" title="GST JSON" @close="gstHint = null">
+      <div class="space-y-3 text-sm">
+        <p class="font-semibold text-navy">{{ gstHint.bill_no }} · {{ gstHint.party_name }}</p>
+        <p :class="gstrBillHistoryLabel(gstHint).inJson ? 'text-emerald-800' : 'text-rose-700'">
+          {{ gstrBillHistoryLabel(gstHint).text }}
+        </p>
+        <p class="text-slate-700 whitespace-pre-wrap">{{ gstrBillHistoryLabel(gstHint).reason || 'Is bill ki koi rok nahi. JSON mein jayegi.' }}</p>
+        <div class="flex justify-end gap-2">
+          <button type="button" class="pp-btn pp-btn-ghost" @click="gstHint = null">Band</button>
+          <button
+            type="button"
+            class="pp-btn pp-btn-primary"
+            :disabled="firmStore.isSalesLocked(gstHint.date)"
+            @click="editInvoice(gstHint); gstHint = null"
+          >Bill edit</button>
         </div>
       </div>
     </PpModal>

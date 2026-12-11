@@ -85,6 +85,7 @@ const payNote = ref('')
 const payWriteOff = ref(false)
 const payApplyAdvance = ref(true)
 const payAllocMode = ref<PaymentAllocMode>('fifo')
+const payMore = ref(false)
 const payExcessAction = ref<PaymentExcessAction>('advance')
 const paySettleReason = ref<PaymentSettleReason>('settlement')
 const payAccount = ref<'bank' | 'cash'>('bank')
@@ -347,6 +348,11 @@ function updateGstTypeFromParty(party: { gst?: string; state?: string }) {
 }
 
 // Item row selection helper
+function onHsnKind(idx: number) {
+  const hsn = String(form.items[idx]?.hsn || '').replace(/\D/g, '')
+  if (hsn.startsWith('48')) setLineKind(idx, 'reel')
+}
+
 function onRowItemSelect(idx: number) {
   const row = form.items[idx]
   const key = row.name.trim().toLowerCase()
@@ -359,6 +365,12 @@ function onRowItemSelect(idx: number) {
     row.gst = match.gst
     row.rate = match.rate
   }
+  onHsnKind(idx)
+}
+
+function onLineKindChange(idx: number, ev: Event) {
+  const value = (ev.target as HTMLSelectElement).value as PurchaseLineKind
+  setLineKind(idx, value)
 }
 
 function setLineKind(idx: number, kind: PurchaseLineKind) {
@@ -1322,6 +1334,7 @@ function openPaymentModal(pur: Purchase) {
   payExcessAction.value = 'advance'
   paySettleReason.value = 'settlement'
   payAccount.value = 'bank'
+  payMore.value = false
   showPaymentModal.value = true
   void partyAdvanceStore.load()
 }
@@ -1474,16 +1487,51 @@ function payVendorRtgs(pur: Purchase) {
   router.push('/banking')
 }
 
+function purchaseMonthBounds(d = new Date()) {
+  const y = d.getFullYear()
+  const m = d.getMonth()
+  const mm = String(m + 1).padStart(2, '0')
+  const last = String(new Date(y, m + 1, 0).getDate()).padStart(2, '0')
+  return { from: `${y}-${mm}-01`, to: `${y}-${mm}-${last}` }
+}
+const purchaseOpening = purchaseMonthBounds()
+const purFrom = ref(purchaseOpening.from)
+const purTo = ref(purchaseOpening.to)
+const purchaseHistoryIsAll = computed(() => !purFrom.value && !purTo.value)
+const purchaseHistoryIsMonth = computed(() => {
+  const r = purchaseMonthBounds()
+  return purFrom.value === r.from && purTo.value === r.to
+})
+function showThisMonthPurchases() {
+  const r = purchaseMonthBounds()
+  purFrom.value = r.from
+  purTo.value = r.to
+}
+function showAllPurchases() {
+  purFrom.value = ''
+  purTo.value = ''
+}
+
+const duplicateVendorBill = computed(() => {
+  const no = form.bill_no.trim().toLowerCase()
+  if (!no) return null
+  const supplier = form.supplier_name.trim().toLowerCase()
+  return purchaseStore.list.find((p) =>
+    !p.is_deleted
+    && p.id !== editingId.value
+    && (p.bill_no || '').trim().toLowerCase() === no
+    && (!supplier || p.supplier_name.trim().toLowerCase() === supplier)
+  ) || null
+})
+
 // History Filtered list
 const filteredPurchasesBase = computed(() => {
   return purchaseStore.list.filter(p => {
-    // Search filter
     const matchesSearch = p.supplier_name.toLowerCase().includes(search.value.toLowerCase()) || 
                           p.bill_no.toLowerCase().includes(search.value.toLowerCase())
-    
-    // Status filter
     const matchesStatus = statusFilter.value === 'all' || p.pay_status === statusFilter.value
-    
+    if (purFrom.value && p.date < purFrom.value) return false
+    if (purTo.value && p.date > purTo.value) return false
     return matchesSearch && matchesStatus
   })
 })
@@ -1666,7 +1714,11 @@ onMounted(async () => {
                 v-model="form.bill_no"
                 class="pp-input" 
                 placeholder="Vendor's Invoice No."
+                :class="duplicateVendorBill ? 'border-rose-400' : ''"
               />
+              <p v-if="duplicateVendorBill" class="mt-1 text-xs font-semibold text-rose-700">
+                Yeh bill pehle se hai — {{ duplicateVendorBill.supplier_name }} / {{ duplicateVendorBill.bill_no }}
+              </p>
             </div>
             <div>
               <label class="pp-label">Bill Date</label>
@@ -1718,7 +1770,7 @@ onMounted(async () => {
                     />
                   </td>
                   <td class="py-2 px-1">
-                    <input v-model="item.hsn" class="pp-input text-xs font-mono" placeholder="48043100" />
+                    <input v-model="item.hsn" class="pp-input text-xs font-mono" placeholder="48043100" @change="onHsnKind(idx)" />
                   </td>
                   <td class="py-2 px-1">
                     <input type="number" v-model.number="item.qty" class="pp-input text-right" placeholder="0" />
@@ -1745,23 +1797,9 @@ onMounted(async () => {
                     </select>
                   </td>
                   <td class="py-2 px-1 align-top">
-                    <div class="space-y-1 rounded-lg border border-slate-200 bg-white p-2 min-w-[9.5rem]">
-                      <label
-                        v-for="opt in lineKindOptions"
-                        :key="opt.kind"
-                        class="flex items-start gap-2 text-[11px] font-medium cursor-pointer select-none"
-                        :class="lineKindOf(item) === opt.kind ? 'text-navy' : 'text-slate-500'"
-                        :title="opt.hint"
-                      >
-                        <input
-                          type="checkbox"
-                          class="mt-0.5 rounded border-slate-300 text-navy focus:ring-navy shrink-0"
-                          :checked="lineKindOf(item) === opt.kind"
-                          @click.prevent="setLineKind(idx, opt.kind)"
-                        />
-                        <span>{{ opt.label }}</span>
-                      </label>
-                    </div>
+                    <select class="pp-input text-xs" :value="lineKindOf(item)" @change="onLineKindChange(idx, $event)">
+                      <option v-for="opt in lineKindOptions" :key="opt.kind" :value="opt.kind">{{ opt.label }}</option>
+                    </select>
                     <select v-if="lineKindOf(item) === 'consumable'" v-model="item.consumable_type" class="pp-input mt-2 text-xs">
                       <option value="glue">Gum</option>
                       <option value="ink">Ink</option>
@@ -2393,7 +2431,9 @@ onMounted(async () => {
         </div>
       </div>
 
-      <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+      <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:flex-wrap">
+        <button type="button" class="pp-btn !text-xs" :class="purchaseHistoryIsMonth ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="showThisMonthPurchases">Is mahine</button>
+        <button type="button" class="pp-btn !text-xs" :class="purchaseHistoryIsAll ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="showAllPurchases">Saari</button>
         <input
           v-model="search"
           class="pp-input sm:w-64"
@@ -2489,10 +2529,10 @@ onMounted(async () => {
         <table class="w-full min-w-[980px] text-left border-collapse">
           <thead>
             <tr class="border-b text-slate-500 font-semibold text-xs uppercase bg-slate-50">
-              <th v-if="correctionMode" class="py-3 px-4 w-12 text-center">Move</th>
+              <th v-if="correctionMode" class="sticky left-0 z-20 bg-slate-50 py-3 px-4 w-12 text-center">Move</th>
+              <th class="sticky z-20 bg-slate-50 py-3 px-4 min-w-[7rem]" :class="[purchaseSort.thClass('bill_no'), correctionMode ? 'left-12' : 'left-0']" @click="purchaseSort.toggle('bill_no')">Bill No{{ purchaseSort.indicator('bill_no') }}</th>
+              <th class="sticky z-20 bg-slate-50 py-3 px-4 min-w-[8rem] shadow-[4px_0_6px_-4px_rgba(15,23,42,0.35)]" :class="[purchaseSort.thClass('supplier_name'), correctionMode ? 'left-[10rem]' : 'left-[7rem]']" @click="purchaseSort.toggle('supplier_name')">Supplier{{ purchaseSort.indicator('supplier_name') }}</th>
               <th class="py-3 px-4" :class="purchaseSort.thClass('date')" @click="purchaseSort.toggle('date', 'desc')">Date{{ purchaseSort.indicator('date') }}</th>
-              <th class="py-3 px-4" :class="purchaseSort.thClass('bill_no')" @click="purchaseSort.toggle('bill_no')">Bill No{{ purchaseSort.indicator('bill_no') }}</th>
-              <th class="py-3 px-4" :class="purchaseSort.thClass('supplier_name')" @click="purchaseSort.toggle('supplier_name')">Supplier Name{{ purchaseSort.indicator('supplier_name') }}</th>
               <th class="py-3 px-4" :class="purchaseSort.thClass('sub', 'right')" @click="purchaseSort.toggle('sub', 'desc')">Taxable{{ purchaseSort.indicator('sub') }}</th>
               <th class="py-3 px-4" :class="purchaseSort.thClass('total_tax', 'right')" @click="purchaseSort.toggle('total_tax', 'desc')">GST{{ purchaseSort.indicator('total_tax') }}</th>
               <th class="py-3 px-4" :class="purchaseSort.thClass('grand_total', 'right')" @click="purchaseSort.toggle('grand_total', 'desc')">Total{{ purchaseSort.indicator('grand_total') }}</th>
@@ -2503,7 +2543,7 @@ onMounted(async () => {
           </thead>
           <tbody class="divide-y text-sm">
             <tr v-for="pur in filteredPurchases" :key="pur.id" class="hover:bg-slate-50/50">
-              <td v-if="correctionMode" class="py-3 px-4 text-center">
+              <td v-if="correctionMode" class="sticky left-0 z-10 bg-white py-3 px-4 text-center">
                 <input
                   v-model="selectedPurchaseIds"
                   type="checkbox"
@@ -2513,8 +2553,7 @@ onMounted(async () => {
                   :aria-label="`Select purchase bill ${pur.bill_no}`"
                 />
               </td>
-              <td class="py-3 px-4 font-medium">{{ pur.date }}</td>
-              <td class="py-3 px-4 font-mono">
+              <td class="sticky z-10 bg-white py-3 px-4 font-mono min-w-[7rem]" :class="correctionMode ? 'left-12' : 'left-0'">
                 <div class="flex flex-wrap items-center gap-2">
                   <span>{{ pur.bill_no }}</span>
                   <span
@@ -2523,7 +2562,8 @@ onMounted(async () => {
                   >Duplicate</span>
                 </div>
               </td>
-              <td class="py-3 px-4">{{ pur.supplier_name }}</td>
+              <td class="sticky z-10 bg-white py-3 px-4 min-w-[8rem] shadow-[4px_0_6px_-4px_rgba(15,23,42,0.25)]" :class="correctionMode ? 'left-[10rem]' : 'left-[7rem]'">{{ pur.supplier_name }}</td>
+              <td class="py-3 px-4 font-medium">{{ pur.date }}</td>
               <td class="py-3 px-4 text-right font-mono">₹{{ n2(pur.sub) }}</td>
               <td class="py-3 px-4 text-right font-mono">₹{{ n2(pur.total_tax) }}</td>
               <td class="py-3 px-4 text-right font-mono font-semibold text-slate-800">₹{{ pur.grand_total.toLocaleString('en-IN') }}.00</td>
@@ -2724,49 +2764,58 @@ onMounted(async () => {
           <label class="pp-label">Amount Paid (₹)</label>
           <input type="number" v-model.number="payAmount" class="pp-input" placeholder="0.00" />
         </div>
-        <div>
-          <label class="pp-label">Allocation</label>
-          <select v-model="payAllocMode" class="pp-input" :disabled="payWriteOff">
-            <option value="fifo">Oldest bills first (FIFO)</option>
-            <option value="primary_then_fifo">This bill first, then FIFO</option>
-            <option value="primary_only">This bill only</option>
-          </select>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" class="pp-btn !text-xs" :class="payAllocMode === 'primary_only' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="payAllocMode = 'primary_only'">Sirf is bill pe</button>
+          <button type="button" class="pp-btn !text-xs" :class="payAllocMode === 'fifo' || payAllocMode === 'primary_then_fifo' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="payAllocMode = 'fifo'">Purani bills pe</button>
         </div>
-        <label v-if="payOpenAdvance > 0.01" class="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 cursor-pointer">
-          <input v-model="payApplyAdvance" type="checkbox" class="mt-0.5 rounded" />
-          <span class="text-xs text-emerald-900">
-            <strong>Pehle open advance apply karo</strong>
-            <span class="block mt-0.5">FIFO se vendor advance use hoga; baaki amount bank payment banega.</span>
-          </span>
-        </label>
-        <div v-if="payPreview.excess > 0.01 && !payWriteOff">
-          <label class="pp-label">Excess amount</label>
-          <select v-model="payExcessAction" class="pp-input">
-            <option value="advance">Save as vendor advance</option>
-            <option value="ignore">Ignore (sirf bills pe apply)</option>
-            <option value="block">Block — amount kam karo</option>
-          </select>
-        </div>
-        <div class="p-3 bg-amber-50 border border-amber-200 rounded-lg space-y-2">
-          <label class="flex items-start gap-2 cursor-pointer">
-            <input type="checkbox" v-model="payWriteOff" id="write-off-chk" class="mt-0.5 rounded text-accent" />
-            <span>
-              <span class="text-xs font-bold text-amber-800">Short payment — bill PAID close karo</span>
-              <span class="block text-[11px] text-amber-700 mt-0.5">Kam paisa diya lekin bill clear dikhana hai.</span>
-            </span>
-          </label>
-          <div v-if="payWriteOff">
-            <label class="pp-label">Close reason</label>
-            <select v-model="paySettleReason" class="pp-input">
-              <option value="settlement">Settlement discount</option>
-              <option value="bad_debt">Bad debt write-off</option>
-              <option value="round_off">Round-off</option>
+        <button type="button" class="text-xs font-semibold text-accent underline text-left" @click="payMore = !payMore">
+          {{ payMore ? 'Aur options band' : 'Aur options' }}
+        </button>
+        <div v-if="payMore" class="space-y-3">
+          <div>
+            <label class="pp-label">Purani bills ka tareeka</label>
+            <select v-model="payAllocMode" class="pp-input" :disabled="payWriteOff">
+              <option value="fifo">Sabse purani pehle</option>
+              <option value="primary_then_fifo">Pehle yeh bill, phir purani</option>
+              <option value="primary_only">Sirf is bill pe</option>
             </select>
           </div>
-        </div>
-        <div>
-          <label class="pp-label">Transaction Reference / Note</label>
-          <input v-model="payNote" class="pp-input" placeholder="UTR, Cheque No, Bank Ref..." />
+          <label v-if="payOpenAdvance > 0.01" class="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 cursor-pointer">
+            <input v-model="payApplyAdvance" type="checkbox" class="mt-0.5 rounded" />
+            <span class="text-xs text-emerald-900">
+              <strong>Pehle open advance apply karo</strong>
+              <span class="block mt-0.5">FIFO se vendor advance use hoga; baaki amount bank payment banega.</span>
+            </span>
+          </label>
+          <div v-if="payPreview.excess > 0.01 && !payWriteOff">
+            <label class="pp-label">Excess amount</label>
+            <select v-model="payExcessAction" class="pp-input">
+              <option value="advance">Save as vendor advance</option>
+              <option value="ignore">Ignore (sirf bills pe apply)</option>
+              <option value="block">Block — amount kam karo</option>
+            </select>
+          </div>
+          <div class="p-3 bg-amber-50 border border-amber-200 rounded-lg space-y-2">
+            <label class="flex items-start gap-2 cursor-pointer">
+              <input type="checkbox" v-model="payWriteOff" id="write-off-chk" class="mt-0.5 rounded text-accent" />
+              <span>
+                <span class="text-xs font-bold text-amber-800">Short payment — bill PAID close karo</span>
+                <span class="block text-[11px] text-amber-700 mt-0.5">Kam paisa diya lekin bill clear dikhana hai.</span>
+              </span>
+            </label>
+            <div v-if="payWriteOff">
+              <label class="pp-label">Close reason</label>
+              <select v-model="paySettleReason" class="pp-input">
+                <option value="settlement">Settlement discount</option>
+                <option value="bad_debt">Bad debt write-off</option>
+                <option value="round_off">Round-off</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="pp-label">Transaction Reference / Note</label>
+            <input v-model="payNote" class="pp-input" placeholder="UTR, Cheque No, Bank Ref..." />
+          </div>
         </div>
         <div v-if="payAmount > 0" class="rounded-lg border border-navy/20 bg-sky-50 p-3 space-y-1">
           <p class="text-[11px] font-bold uppercase tracking-wide text-navy">Save se pehle yeh lagega</p>

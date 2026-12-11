@@ -531,11 +531,6 @@ onMounted(async () => {
           @click="doFullPull"
         >Full Pull from Cloud</button>
         <button
-          class="pp-btn pp-btn-ghost"
-          :class="{ 'opacity-60': !auth.canSync }"
-          @click="doFullPush"
-        >Full Push to Cloud</button>
-        <button
           v-if="auth.isLoggedIn"
           class="pp-btn pp-btn-ghost"
           @click="doSignOut"
@@ -571,6 +566,16 @@ onMounted(async () => {
         Purana PamaTools data: <strong>Import JSON</strong> → OK (Replace) → phir <strong>Full Push</strong>.
       </p>
       <p v-if="syncMsg" class="text-sm mt-2 text-slate-600">{{ syncMsg }}</p>
+      <div class="mt-4 rounded-lg border border-rose-300 bg-rose-50 p-3 space-y-2">
+        <h3 class="text-sm font-bold text-rose-800">Khatarnaak</h3>
+        <p class="text-xs text-rose-900 leading-relaxed">Full Push cloud pe local chap deta hai. Conflict ho to mat dabana — dono copy mit sakti hai.</p>
+        <button
+          type="button"
+          class="pp-btn !bg-rose-700 !text-white hover:!bg-rose-800"
+          :class="{ 'opacity-60': !auth.canSync }"
+          @click="doFullPush"
+        >Full Push to Cloud</button>
+      </div>
     </section>
 
     <!-- Bill documents -->
