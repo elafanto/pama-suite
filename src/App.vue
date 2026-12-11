@@ -18,6 +18,7 @@ const clock = ref('')
 const syncing = ref(false)
 const refreshingApp = ref(false)
 const syncMsg = ref('')
+const appBuildSha = __APP_BUILD_SHA__
 
 const cloudLabel = computed(() => {
   if (auth.loading && !auth.initialized) return 'Checking login'
@@ -142,15 +143,21 @@ onUnmounted(() => {
         >
           <span class="truncate">Firm: {{ activeFirmLabel }}</span>
         </RouterLink>
-        <button
-          type="button"
-          class="hidden pp-btn pp-btn-ghost !py-1 !px-2 text-[10px] !text-sky-100 !bg-white/10 hover:!bg-white/20 border border-white/20 whitespace-nowrap sm:inline-flex sm:text-xs"
-          :disabled="refreshingApp"
-          title="Fetch latest app version and reload (fixes blank/outdated screen)"
-          @click="refreshApp"
-        >
-          {{ refreshingApp ? 'Updating…' : 'Update' }}
-        </button>
+        <div class="flex flex-col items-center shrink-0">
+          <button
+            type="button"
+            class="pp-btn pp-btn-ghost !py-1 !px-2 text-[10px] !text-sky-100 !bg-white/10 hover:!bg-white/20 border border-white/20 whitespace-nowrap sm:text-xs"
+            :disabled="refreshingApp"
+            title="Fetch latest app version and reload (fixes blank/outdated screen)"
+            @click="refreshApp"
+          >
+            {{ refreshingApp ? 'Updating…' : 'Update' }}
+          </button>
+          <span
+            class="mt-0.5 font-mono text-[9px] leading-none text-sky-200"
+            :title="`Update number ${appBuildSha}. Update ke baad yeh badal jana chahiye.`"
+          >{{ appBuildSha }}</span>
+        </div>
         <RouterLink
           :to="cloudTarget"
           class="inline-flex min-w-0 max-w-[34vw] items-center rounded-lg border border-white/15 bg-white/10 px-2 py-1 text-[10px] font-semibold text-sky-50 no-underline hover:bg-white/20 hover:text-white sm:max-w-[220px] sm:text-[11px]"

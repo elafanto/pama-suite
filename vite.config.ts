@@ -1,14 +1,25 @@
+import { execSync } from 'node:child_process'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { VitePWA } from 'vite-plugin-pwa'
 import { fileURLToPath, URL } from 'node:url'
 
-const appBuildSha = process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) || 'local'
+function appBuildSha(): string {
+  const fromEnv = (process.env.VERCEL_GIT_COMMIT_SHA || process.env.GITHUB_SHA || '').trim()
+  if (fromEnv) return fromEnv.slice(0, 7)
+  try {
+    const sha = execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()
+    if (sha) return sha
+  } catch { /* no git */ }
+  return 'local'
+}
+
+const buildSha = appBuildSha()
 
 // https://vite.dev/config/
 export default defineConfig({
   define: {
-    __APP_BUILD_SHA__: JSON.stringify(appBuildSha),
+    __APP_BUILD_SHA__: JSON.stringify(buildSha),
   },
   resolve: {
     alias: {
