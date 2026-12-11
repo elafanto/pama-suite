@@ -337,26 +337,83 @@ function resetAll() {
     </div>
 
     <div v-else-if="step === 'review'" class="space-y-4">
-      <div class="pp-card p-4 flex flex-wrap items-center gap-3">
-        <select v-model="filter" class="pp-input max-w-[180px]">
-          <option value="open">Open lines</option>
-          <option value="matched">Selected</option>
-          <option value="ignored">Ignored / done</option>
-          <option value="all">All</option>
-        </select>
-        <span class="text-sm text-slate-500">{{ statusMsg }}</span>
+      <div class="pp-card p-3 space-y-2">
+        <div class="flex gap-2 overflow-x-auto">
+          <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'open' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'open'">Khula</button>
+          <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'matched' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'matched'">Chuna</button>
+          <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'ignored' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'ignored'">Chhoda</button>
+          <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'all' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'all'">Sab</button>
+        </div>
+        <p v-if="statusMsg" class="text-xs text-slate-500">{{ statusMsg }}</p>
         <button
           type="button"
-          class="pp-btn pp-btn-primary ml-auto"
+          class="pp-btn pp-btn-primary w-full sm:w-auto"
           :disabled="busy || !confirmableCount"
-          :class="{ 'opacity-50': busy || !confirmableCount }"
           @click="confirmSelected"
         >
-          Confirm {{ confirmableCount }} selected
+          Confirm {{ confirmableCount }}
         </button>
       </div>
 
-      <div class="pp-card overflow-x-auto">
+      <div class="lg:hidden space-y-3">
+        <article
+          v-for="row in visibleRows"
+          :key="row.lineKey"
+          class="pp-card p-3 space-y-2"
+          :class="row.alreadyDone || row.ignored ? 'opacity-70' : ''"
+        >
+          <div class="flex justify-between gap-3">
+            <div>
+              <div class="font-mono text-xs">{{ row.line.date }}</div>
+              <div class="text-[11px] uppercase font-semibold" :class="row.line.side === 'debit' ? 'text-orange-600' : 'text-emerald-600'">{{ row.line.side }}</div>
+            </div>
+            <div class="font-bold tabular-nums">₹{{ n2(row.line.amount) }}</div>
+          </div>
+          <p class="text-xs text-slate-600 break-words">{{ row.line.narration || '—' }}</p>
+          <p v-if="row.line.utr" class="font-mono text-[10px] text-slate-400">{{ row.line.utr }}</p>
+          <p v-if="row.geminiPartyName" class="text-[11px] font-semibold text-indigo-700">Party: {{ row.geminiPartyName }}</p>
+          <div v-if="row.alreadyDone" class="text-xs text-emerald-700">Pehle se match ho chuka</div>
+          <div v-else-if="row.matchKind === 'advance'" class="text-xs text-violet-700">
+            <label class="flex items-start gap-2">
+              <input
+                type="checkbox"
+                class="mt-0.5"
+                :checked="row.selectedIds.includes('__ADVANCE__')"
+                :disabled="row.ignored || row.alreadyDone || !(row.geminiPartyName || row.line.partyHint)"
+                @change="toggleCandidate(row, '__ADVANCE__')"
+              />
+              <span>Advance likho{{ row.geminiPartyName || row.line.partyHint ? ` (${row.geminiPartyName || row.line.partyHint})` : '' }}</span>
+            </label>
+          </div>
+          <div v-else-if="!row.candidates.length" class="text-xs text-slate-400">Koi bill nahi mili</div>
+          <label
+            v-for="c in row.candidates"
+            :key="c.id"
+            class="flex items-start gap-2 text-xs border-t pt-1"
+          >
+            <input
+              type="checkbox"
+              class="mt-0.5"
+              :checked="row.selectedIds.includes(c.id)"
+              :disabled="row.ignored || row.alreadyDone"
+              @change="toggleCandidate(row, c.id)"
+            />
+            <span>{{ c.refNo }} · {{ c.partyName }} · baqi ₹{{ n2(c.outstanding) }}</span>
+          </label>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] uppercase text-slate-500">{{ matchKindLabel(row.matchKind) }}</span>
+            <button
+              v-if="!row.alreadyDone"
+              type="button"
+              class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs"
+              @click="toggleIgnore(row)"
+            >{{ row.ignored ? 'Wapas' : 'Chhodo' }}</button>
+          </div>
+        </article>
+        <p v-if="!visibleRows.length" class="text-center text-sm text-slate-400 py-6">Is filter me koi line nahi.</p>
+      </div>
+
+      <div class="hidden lg:block pp-card overflow-x-auto">
         <table class="w-full text-sm min-w-[900px]">
           <thead class="bg-slate-50 text-xs uppercase text-slate-500">
             <tr>

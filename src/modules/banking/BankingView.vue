@@ -8,7 +8,6 @@ import PpModal from '@/components/PpModal.vue'
 import BankReconcilePanel from '@/modules/banking/BankReconcilePanel.vue'
 import PaymentsRegistryPanel from '@/modules/banking/PaymentsRegistryPanel.vue'
 import PartyAdvancesPanel from '@/modules/banking/PartyAdvancesPanel.vue'
-import { formatGstin } from '@/services/gst'
 import { fetchIfscDetails, findPartyBankDetails, isValidIfsc } from '@/services/partyLookup'
 
 interface SavedBene {
@@ -36,6 +35,8 @@ const BANK_EMAIL_KEY = 'pama_bank_email'
 const bankEmail = ref(localStorage.getItem(BANK_EMAIL_KEY) || 'ubijaspur@unionbankofindia.co.in')
 const autoOpenGmail = ref(localStorage.getItem('pama_rtgs_auto_gmail') !== '0')
 const bankingTab = ref<'rtgs' | 'reconcile' | 'payments' | 'advances'>('rtgs')
+const showAccounts = ref(false)
+const partiesWithBank = computed(() => partyStore.list.filter((x) => x.acno && !x.is_deleted))
 
 // Active beneficiaries in this transaction
 interface BankBeneficiary {
@@ -508,39 +509,20 @@ onMounted(async () => {
   await Promise.all([partyStore.load(), purchaseStore.load()])
   loadSavedBenes()
   applyPendingRtgs()
-  if (beneficiaries.value.length === 0) {
-    // Add default sample
-    addBene({
-      name: 'M/s Universal Power Solutions',
-      purpose: 'Supplier of solar panel and items for manufacturing unit',
-      bank: 'Axis Bank Ltd., Bazpur',
-      acname: 'UNIVERSAL POWER SOLUTIONS',
-      acno: '915020029057563',
-      ifsc: 'UTIB0000517',
-      amount: 3200000,
-      mode: 'RTGS'
-    })
-  }
 })
 </script>
 
 <template>
-  <div class="p-6 max-w-7xl mx-auto space-y-6">
-    <!-- Header -->
-    <div class="flex items-center justify-between flex-wrap gap-3">
-      <div>
-        <h1 class="text-2xl font-bold tracking-tight">Banking</h1>
-        <p class="text-sm text-slate-500 font-medium">RTGS / NEFT emails + bank statement reconcile (CSV/Excel)</p>
-      </div>
-      <div class="flex items-center gap-2">
-        <button type="button" class="pp-btn" :class="bankingTab === 'rtgs' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="bankingTab = 'rtgs'">RTGS / NEFT</button>
-        <button type="button" class="pp-btn" :class="bankingTab === 'reconcile' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="bankingTab = 'reconcile'">Reconcile</button>
-        <button type="button" class="pp-btn" :class="bankingTab === 'payments' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="bankingTab = 'payments'">All Payments</button>
-        <button type="button" class="pp-btn" :class="bankingTab === 'advances' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="bankingTab = 'advances'">Advances</button>
-        <span class="text-xs font-semibold px-3 py-1 bg-blue-50 text-blue-800 rounded-full border border-blue-100">
-          🏦 Union Bank of India, Jaspur
-        </span>
-      </div>
+  <div class="p-4 sm:p-6 max-w-7xl mx-auto space-y-4" :class="bankingTab === 'rtgs' ? 'pb-24 lg:pb-6' : ''">
+    <div>
+      <h1 class="text-2xl font-bold tracking-tight text-navy">Banking</h1>
+      <p class="text-sm text-slate-500">Union Bank, Jaspur</p>
+    </div>
+    <div class="flex gap-2 overflow-x-auto pb-1">
+      <button type="button" class="pp-btn shrink-0 !py-1.5 text-sm" :class="bankingTab === 'rtgs' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="bankingTab = 'rtgs'">RTGS</button>
+      <button type="button" class="pp-btn shrink-0 !py-1.5 text-sm" :class="bankingTab === 'reconcile' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="bankingTab = 'reconcile'">Match</button>
+      <button type="button" class="pp-btn shrink-0 !py-1.5 text-sm" :class="bankingTab === 'payments' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="bankingTab = 'payments'">Payments</button>
+      <button type="button" class="pp-btn shrink-0 !py-1.5 text-sm" :class="bankingTab === 'advances' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="bankingTab = 'advances'">Advance</button>
     </div>
 
     <BankReconcilePanel v-if="bankingTab === 'reconcile'" />
@@ -548,31 +530,34 @@ onMounted(async () => {
     <PartyAdvancesPanel v-else-if="bankingTab === 'advances'" />
 
     <template v-else-if="bankingTab === 'rtgs'">
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      <!-- Left Forms -->
-      <div class="lg:col-span-2 space-y-6">
-        <!-- Sender / Credit Line details -->
-        <div class="pp-card p-6 space-y-4">
-          <h2 class="text-md font-semibold text-slate-800 border-b pb-2 mb-4">Debit Account Details</h2>
-          
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div class="lg:col-span-2 space-y-4 order-2 lg:order-1">
+        <div class="pp-card p-4 sm:p-6 space-y-4">
+          <div class="flex items-center justify-between gap-2 border-b pb-2">
+            <h2 class="font-semibold text-slate-800">Kis account se</h2>
+            <button type="button" class="text-xs font-semibold text-accent underline" @click="showAccounts = !showAccounts">
+              {{ showAccounts ? 'Numbers band' : 'Account numbers' }}
+            </button>
+          </div>
+
+          <div v-if="showAccounts" class="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label class="pp-label">Term Loan Account</label>
+              <label class="pp-label">Term Loan</label>
               <input v-model="loanAc" class="pp-input text-sm font-mono" placeholder="Loan A/c No" />
             </div>
             <div>
-              <label class="pp-label">Current Account</label>
+              <label class="pp-label">Current</label>
               <input v-model="currentAc" class="pp-input text-sm font-mono" placeholder="Current A/c No" />
             </div>
             <div>
-              <label class="pp-label">CC (Cash Credit) Account</label>
+              <label class="pp-label">CC</label>
               <input v-model="ccAc" class="pp-input text-sm font-mono" placeholder="CC A/c No" />
             </div>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label class="pp-label">Debit Source *</label>
+              <label class="pp-label">Debit *</label>
               <select v-model="debitFrom" class="pp-input text-sm">
                 <option v-for="opt in debitOptions" :key="opt.value" :value="opt.value">
                   {{ opt.label }}
@@ -580,25 +565,20 @@ onMounted(async () => {
               </select>
             </div>
             <div>
-              <label class="pp-label">Execution Date (blank = today)</label>
+              <label class="pp-label">Date</label>
               <input type="date" v-model="txnDate" class="pp-input" />
             </div>
             <div>
-              <label class="pp-label">Purpose</label>
-              <input v-model="purpose" class="pp-input text-sm" placeholder="Purpose statement" />
+              <label class="pp-label">Kaam</label>
+              <input v-model="purpose" class="pp-input text-sm" placeholder="Purpose" />
             </div>
           </div>
         </div>
 
-        <!-- Beneficiary rows -->
-        <div class="pp-card p-6 space-y-4">
-          <div class="flex items-center justify-between border-b pb-2 mb-4">
-            <h2 class="text-md font-semibold text-slate-800">Remittance Targets</h2>
-            <div class="flex gap-2">
-              <button @click="addBene()" class="pp-btn pp-btn-ghost text-xs px-3 py-1">
-                ➕ Add Target
-              </button>
-            </div>
+        <div class="pp-card p-4 sm:p-6 space-y-4">
+          <div class="flex items-center justify-between border-b pb-2">
+            <h2 class="font-semibold text-slate-800">Kisko bhejna hai</h2>
+            <button type="button" @click="addBene()" class="pp-btn pp-btn-ghost text-xs px-3 py-1">+ Party</button>
           </div>
 
           <div class="space-y-4">
@@ -608,58 +588,58 @@ onMounted(async () => {
               class="border rounded-xl p-4 bg-slate-50/50 hover:border-slate-300 transition-all"
             >
               <div class="flex items-center justify-between gap-2 flex-wrap mb-3 pb-2 border-b border-slate-200">
-                <div class="text-xs font-bold text-slate-400">TARGET RECIPIENT #{{ idx + 1 }}</div>
-                <div class="flex gap-1 flex-wrap">
+                <div class="text-sm font-bold text-navy truncate">{{ idx + 1 }}. {{ b.name || 'Nayi party' }}</div>
+                <div class="flex gap-1">
                   <button
                     type="button"
                     @click="saveBeneToSavedList(idx)"
                     class="pp-btn pp-btn-ghost px-2 py-0.5 text-[11px]"
-                    title="Save to quick-add chip list"
-                  >📌 Save</button>
+                    title="Saved list me rakho"
+                  >Save</button>
                   <button
+                    type="button"
                     @click="saveBankDetailsToParty(b)"
                     class="pp-btn pp-btn-ghost px-2 py-0.5 text-[11px] bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200"
-                    title="Sync bank details back to contact list"
-                  >💾 Sync Party</button>
+                    title="Party master me account likho"
+                  >Party</button>
                   <button
+                    type="button"
                     @click="removeBene(idx)"
                     class="pp-btn pp-btn-ghost px-2 py-0.5 text-[11px] text-rose-600 hover:text-rose-700 hover:bg-rose-50 border border-rose-200"
-                  >✕ Remove</button>
+                  >Hatao</button>
                 </div>
               </div>
 
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-2">
                 <div>
-                  <label class="pp-label">Contact / Party Link</label>
+                  <label class="pp-label">Party</label>
                   <select v-model="b.partyId" class="pp-input text-xs" @change="onPartyChange(idx)">
-                    <option :value="null">Custom Beneficiary (Not Linked)</option>
-                    <option v-for="p in partyStore.list" :key="p.id" :value="p.id">
-                      {{ p.name }} {{ p.gst ? `(GST: ${formatGstin(p.gst)})` : '' }}
-                    </option>
+                    <option :value="null">Khud likho</option>
+                    <option v-for="p in partyStore.list" :key="p.id" :value="p.id">{{ p.name }}</option>
                   </select>
                 </div>
                 <div>
-                  <label class="pp-label">Firm / Payee Name *</label>
-                  <input v-model="b.name" class="pp-input" placeholder="M/s Payee Name" />
+                  <label class="pp-label">Naam *</label>
+                  <input v-model="b.name" class="pp-input" placeholder="M/s party" />
                 </div>
               </div>
 
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-3">
+              <div class="grid grid-cols-2 gap-2 mb-2">
                 <div>
-                  <label class="pp-label-account">Account No *</label>
-                  <input v-model="b.acno" class="pp-input-account font-mono" placeholder="A/c Number" />
+                  <label class="pp-label">Account *</label>
+                  <input v-model="b.acno" class="pp-input font-mono text-sm" placeholder="A/c number" />
                 </div>
                 <div>
-                  <label class="pp-label-account">IFSC Code *</label>
+                  <label class="pp-label">IFSC *</label>
                   <div class="relative">
-                    <input 
-                      v-model="b.ifsc" 
-                      class="pp-input-account font-mono uppercase" 
-                      placeholder="IFSC Code" 
+                    <input
+                      v-model="b.ifsc"
+                      class="pp-input font-mono uppercase text-sm"
+                      placeholder="IFSC"
                       @input="onIfscInput(idx)"
                     />
-                    <span 
-                      v-if="b.ifscStatus !== 'idle'" 
+                    <span
+                      v-if="b.ifscStatus !== 'idle'"
                       class="absolute right-2 top-2 text-xs"
                       :class="{
                         'text-slate-400': b.ifscStatus === 'fetching',
@@ -667,74 +647,71 @@ onMounted(async () => {
                         'text-rose-500 font-bold': b.ifscStatus === 'error'
                       }"
                     >
-                      {{ b.ifscStatus === 'fetching' ? '⏳' : b.ifscStatus === 'success' ? '✓' : '✗' }}
+                      {{ b.ifscStatus === 'fetching' ? '…' : b.ifscStatus === 'success' ? '✓' : '✗' }}
                     </span>
                   </div>
                 </div>
-                <div>
-                  <label class="pp-label-account">Account Name (on Bank Record)</label>
-                  <input v-model="b.acname" class="pp-input-account" placeholder="Default same as name" />
-                </div>
               </div>
 
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div class="sm:col-span-2">
-                  <label class="pp-label-account">Bank Branch Details</label>
-                  <input v-model="b.bank" class="pp-input-account" placeholder="State Bank of India, branch details" />
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="pp-label">Amount ₹ *</label>
+                  <input type="number" v-model.number="b.amount" class="pp-input text-right font-mono font-semibold" placeholder="0" />
                 </div>
                 <div>
-                  <label class="pp-label">Purpose of Payment</label>
-                  <input v-model="b.purpose" class="pp-input text-xs" placeholder="e.g. Purchase of board" />
-                </div>
-              </div>
-
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3 pt-3 border-t">
-                <div>
-                  <label class="pp-label">Amount (₹) *</label>
-                  <input type="number" v-model.number="b.amount" class="pp-input text-right font-mono font-semibold" placeholder="0.00" />
-                </div>
-                <div>
-                  <label class="pp-label">Transfer Channel</label>
+                  <label class="pp-label">Mode</label>
                   <select v-model="b.mode" class="pp-input">
-                    <option value="RTGS">RTGS (Speedy for &ge; 2L)</option>
-                    <option value="NEFT">NEFT (Standard Batch)</option>
+                    <option value="RTGS">RTGS</option>
+                    <option value="NEFT">NEFT</option>
                   </select>
                 </div>
               </div>
+
+              <details class="mt-2">
+                <summary class="cursor-pointer text-xs font-semibold text-slate-500">Bank naam, purpose</summary>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-2">
+                  <div>
+                    <label class="pp-label">Account name</label>
+                    <input v-model="b.acname" class="pp-input text-sm" placeholder="Bank record pe naam" />
+                  </div>
+                  <div>
+                    <label class="pp-label">Bank / branch</label>
+                    <input v-model="b.bank" class="pp-input text-sm" placeholder="Bank, branch" />
+                  </div>
+                  <div>
+                    <label class="pp-label">Purpose</label>
+                    <input v-model="b.purpose" class="pp-input text-sm" placeholder="Kaam" />
+                  </div>
+                </div>
+              </details>
             </div>
           </div>
+          <p v-if="!beneficiaries.length" class="text-sm text-slate-400">Upar party ke account se + dabao, ya + Party.</p>
 
-          <button @click="generateEmailDraft()" class="pp-btn pp-btn-primary w-full py-3 mt-2 text-base">
-            🚀 Compile Official Instructions &amp; Open Mailer
+          <button type="button" @click="generateEmailDraft()" class="pp-btn pp-btn-primary hidden lg:block w-full py-3 mt-2 text-base">
+            Email banao
           </button>
         </div>
       </div>
 
       <!-- Right Config Panel -->
-      <div class="space-y-6">
-        <!-- Bank Dispatch Settings -->
-        <div class="pp-card p-6 space-y-4">
-          <h2 class="text-md font-semibold text-slate-800 border-b pb-2 mb-4">Manager Email Channel</h2>
-          
+      <div class="space-y-4 order-1 lg:order-2">
+        <div class="pp-card p-4 sm:p-6 space-y-3">
+          <h2 class="font-semibold text-slate-800">Bank email</h2>
           <div>
-            <label class="pp-label">Manager / Bank Email Address</label>
+            <label class="pp-label">Manager email</label>
             <input type="email" v-model="bankEmail" class="pp-input text-sm font-mono" placeholder="bankbranch@unionbank.co.in" />
-            <span class="text-[11px] text-slate-400 mt-1 block">Your bank's official email address. Pre-filled in compose form.</span>
           </div>
-
-          <div class="flex items-center gap-2 pt-2 border-t">
-            <input type="checkbox" v-model="autoOpenGmail" id="auto-gmail-chk" class="w-4 h-4 rounded text-accent" />
-            <label for="auto-gmail-chk" class="text-sm font-semibold text-slate-600">
-              Open Gmail on generation
-            </label>
-          </div>
+          <label class="flex items-center gap-2 text-sm font-semibold text-slate-600">
+            <input type="checkbox" v-model="autoOpenGmail" class="w-4 h-4 rounded text-accent" />
+            Email banate hi Gmail kholo
+          </label>
         </div>
 
-        <!-- Saved beneficiary chips (legacy pama_benes) -->
-        <div class="pp-card p-6 space-y-4">
-          <div class="flex items-center justify-between border-b pb-2 mb-2">
-            <h2 class="text-md font-semibold text-slate-800">Saved Beneficiaries</h2>
-            <button type="button" class="pp-btn pp-btn-ghost !text-xs" @click="resetBeneficiaries">Reset draft</button>
+        <div class="pp-card p-4 sm:p-6 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="font-semibold text-slate-800">Saved</h2>
+            <button type="button" class="pp-btn pp-btn-ghost !text-xs" @click="resetBeneficiaries">Draft khali</button>
           </div>
           <div class="flex flex-wrap gap-2">
             <div
@@ -742,40 +719,49 @@ onMounted(async () => {
               :key="`${b.acno}-${i}`"
               class="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-slate-100 border text-xs"
             >
-              <span class="font-semibold">{{ b.name }}</span>
-              <button type="button" class="text-accent font-bold" @click="addFromSavedChip(b)">+ Add</button>
+              <span class="font-semibold max-w-[9rem] truncate">{{ b.name }}</span>
+              <button type="button" class="text-accent font-bold" @click="addFromSavedChip(b)">+</button>
               <button type="button" class="text-red-500" @click="deleteSavedChip(i)">✕</button>
             </div>
-            <span v-if="!savedBenes.length" class="text-xs text-slate-400 italic">Save from a beneficiary row to build quick-add chips</span>
+            <span v-if="!savedBenes.length" class="text-xs text-slate-400">Save dabane se yahan chip banegi</span>
           </div>
         </div>
 
-        <!-- Saved Parties list with Bank details -->
-        <div class="pp-card p-6 space-y-4">
-          <h2 class="text-md font-semibold text-slate-800 border-b pb-2 mb-4">Contacts with Bank Profiles</h2>
+        <div class="pp-card p-4 sm:p-6 space-y-3">
+          <h2 class="font-semibold text-slate-800">Party ke account</h2>
           <div class="max-h-60 overflow-y-auto space-y-2">
-            <div 
-              v-for="p in partyStore.list.filter(x => x.acno && !x.is_deleted)" 
+            <div
+              v-for="p in partiesWithBank"
               :key="p.id"
-              class="p-2 border rounded bg-slate-50 hover:bg-slate-100/80 flex items-center justify-between text-xs transition-all"
+              class="p-2 border rounded bg-slate-50 flex items-center justify-between gap-2 text-xs"
             >
-              <div>
-                <div class="font-bold text-slate-700">{{ p.name }}</div>
-                <div class="text-[10px] text-slate-400 font-mono">{{ p.bank }} | {{ p.acno }}</div>
+              <div class="min-w-0">
+                <div class="font-bold text-slate-700 truncate">{{ p.name }}</div>
+                <div class="text-[10px] text-slate-400 font-mono truncate">{{ p.acno }}</div>
               </div>
-              <button 
-                @click="addBene({ name: p.name, bank: p.bank, acno: p.acno, ifsc: p.ifsc, acname: p.acname || p.name, partyId: p.id })" 
-                class="pp-btn pp-btn-ghost px-2 py-1 text-[10px] font-bold"
-              >
-                + Add
-              </button>
+              <button
+                type="button"
+                @click="addBene({ name: p.name, bank: p.bank, acno: p.acno, ifsc: p.ifsc, acname: p.acname || p.name, partyId: p.id })"
+                class="pp-btn pp-btn-ghost px-2 py-1 text-[11px] font-bold shrink-0"
+              >+</button>
             </div>
-            <div v-if="partyStore.list.filter(x => x.acno && !x.is_deleted).length === 0" class="text-center py-4 text-xs text-slate-400 italic">
-              No contacts with saved bank credentials yet. Add bank details to any payee and click "Sync Party".
+            <div v-if="!partiesWithBank.length" class="text-center py-4 text-xs text-slate-400">
+              Abhi kisi party me account number nahi.
             </div>
           </div>
         </div>
       </div>
+    </div>
+
+    <div
+      v-if="bankingTab === 'rtgs'"
+      class="lg:hidden fixed bottom-14 inset-x-0 z-30 flex items-center gap-3 border-t border-slate-200 bg-white px-3 py-2 shadow-[0_-4px_12px_rgba(0,0,0,0.08)]"
+    >
+      <div class="min-w-0">
+        <div class="text-[11px] text-slate-500">{{ beneficiaries.length }} party</div>
+        <div class="font-bold text-navy tabular-nums">₹{{ n2(totalDisbursement) }}</div>
+      </div>
+      <button type="button" class="pp-btn pp-btn-primary ml-auto !py-2" @click="generateEmailDraft()">Email banao</button>
     </div>
 
     <!-- Output Section (visible after click) -->
@@ -796,18 +782,18 @@ onMounted(async () => {
 
       <div>
         <label class="pp-label">Formatted Mail Draft Body (Courier spacing)</label>
-        <textarea :value="generatedBody" readonly class="pp-input font-mono text-[12px] bg-slate-50 text-slate-800 h-96 p-4 leading-relaxed"></textarea>
+        <textarea :value="generatedBody" readonly class="pp-input font-mono text-[12px] bg-slate-50 text-slate-800 h-64 sm:h-96 p-4 leading-relaxed"></textarea>
       </div>
 
       <div class="flex flex-wrap gap-2 pt-2">
         <button @click="copyEmail()" class="pp-btn" :class="isCopied ? 'pp-btn-success' : 'pp-btn-primary'">
-          {{ isCopied ? '✓ Copied!' : '📋 Copy to Clipboard' }}
+          {{ isCopied ? 'Copy ho gaya' : 'Copy' }}
         </button>
         <button @click="openGmailCompose()" class="pp-btn bg-red-600 text-white hover:bg-red-700">
-          📧 Compose in Gmail
+          Gmail
         </button>
         <button @click="openMailtoFallback()" class="pp-btn pp-btn-ghost text-slate-600">
-          ✉️ Send via Standard Client
+          Mail app
         </button>
       </div>
     </div>
@@ -825,7 +811,7 @@ onMounted(async () => {
         </div>
 
         <!-- Letter Body structure -->
-        <div id="bank-print-letter" class="text-black bg-white leading-relaxed text-sm select-text font-serif max-w-[800px] mx-auto p-4">
+        <div id="bank-print-letter" class="text-black bg-white leading-relaxed text-sm select-text font-serif max-w-[800px] mx-auto p-4 overflow-x-auto">
           <div class="flex justify-between items-start mb-6">
             <div>
               <strong class="text-lg">M/s PAMA PACKAGING</strong>

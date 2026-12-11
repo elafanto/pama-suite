@@ -180,50 +180,75 @@ async function refresh() {
       </button>
     </div>
 
-    <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
-      <div class="pp-card p-3 text-center">
-        <div class="text-xs text-slate-500">Total entries</div>
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div class="pp-card p-3">
+        <div class="text-xs text-slate-500">Entries</div>
         <div class="text-lg font-bold text-navy">{{ totals.count }}</div>
       </div>
-      <div class="pp-card p-3 text-center">
-        <div class="text-xs text-slate-500">Receipts (in)</div>
-        <div class="text-lg font-bold text-emerald-700">₹{{ n2(totals.receipts) }}</div>
+      <div class="pp-card p-3">
+        <div class="text-xs text-slate-500">Aaya</div>
+        <div class="text-lg font-bold text-emerald-700 tabular-nums">₹{{ n2(totals.receipts) }}</div>
       </div>
-      <div class="pp-card p-3 text-center">
-        <div class="text-xs text-slate-500">Payments (out)</div>
-        <div class="text-lg font-bold text-orange-700">₹{{ n2(totals.payments) }}</div>
+      <div class="pp-card p-3">
+        <div class="text-xs text-slate-500">Gaya</div>
+        <div class="text-lg font-bold text-orange-700 tabular-nums">₹{{ n2(totals.payments) }}</div>
       </div>
-      <div class="pp-card p-3 text-center">
-        <div class="text-xs text-slate-500">Duplicate rows</div>
+      <div class="pp-card p-3">
+        <div class="text-xs text-slate-500">Duplicate</div>
         <div class="text-lg font-bold text-rose-700">{{ totals.duplicateRows }}</div>
       </div>
-      <div class="pp-card p-3 text-center">
-        <div class="text-xs text-slate-500">Dup. groups</div>
-        <div class="text-lg font-bold text-rose-600">{{ totals.duplicateGroups }}</div>
+    </div>
+
+    <div class="pp-card p-3 space-y-2">
+      <input v-model="search" type="search" class="pp-input w-full text-sm" placeholder="Party, bill, narration" />
+      <div class="flex gap-2 overflow-x-auto">
+        <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'all' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'all'">Sab</button>
+        <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'duplicates' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'duplicates'">Duplicate</button>
+        <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'in' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'in'">Aaya</button>
+        <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'out' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'out'">Gaya</button>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" class="pp-btn pp-btn-ghost text-xs" @click="selectDuplicateExtras">Duplicate chuno</button>
+        <button type="button" class="pp-btn pp-btn-ghost text-xs" @click="clearSelection">Clear</button>
+        <button
+          type="button"
+          class="pp-btn pp-btn-danger text-xs"
+          :disabled="busy || !selected.size"
+          @click="removeSelected"
+        >
+          Hatao {{ selected.size }}
+        </button>
       </div>
     </div>
 
-    <div class="pp-card p-4 flex flex-wrap items-center gap-3">
-      <select v-model="filter" class="pp-input max-w-[160px] text-sm">
-        <option value="all">All</option>
-        <option value="duplicates">Duplicates only</option>
-        <option value="in">Receipts (in)</option>
-        <option value="out">Payments (out)</option>
-      </select>
-      <input v-model="search" type="search" class="pp-input flex-1 min-w-[12rem] text-sm" placeholder="Party, bill no, narration…" />
-      <button type="button" class="pp-btn pp-btn-ghost text-xs" @click="selectDuplicateExtras">Select dup. extras</button>
-      <button type="button" class="pp-btn pp-btn-ghost text-xs" @click="clearSelection">Clear</button>
-      <button
-        type="button"
-        class="pp-btn pp-btn-danger text-xs"
-        :disabled="busy || !selected.size"
-        @click="removeSelected"
+    <div class="lg:hidden space-y-2">
+      <article
+        v-for="row in visibleRows"
+        :key="row.id"
+        class="pp-card p-3"
+        :class="row.duplicateGroupId ? 'border-rose-200 bg-rose-50/70' : ''"
       >
-        Remove {{ selected.size }} selected
-      </button>
+        <div class="flex items-start gap-2">
+          <input class="mt-1" type="checkbox" :checked="selected.has(row.id)" @change="toggleSelect(row.id)" />
+          <div class="min-w-0 flex-1">
+            <div class="flex justify-between gap-2">
+              <span class="font-semibold text-navy truncate">{{ row.partyName || '—' }}</span>
+              <span class="font-bold tabular-nums shrink-0" :class="row.direction === 'in' ? 'text-emerald-700' : 'text-orange-700'">₹{{ n2(row.amount) }}</span>
+            </div>
+            <div class="text-xs text-slate-500">
+              {{ row.date }} · {{ row.direction === 'in' ? 'Aaya' : 'Gaya' }}
+              <span v-if="row.billNo"> · {{ row.billNo }}</span>
+            </div>
+            <div v-if="row.narration" class="text-xs text-slate-500 truncate">{{ row.narration }}</div>
+            <div v-if="row.duplicateGroupId" class="text-[11px] font-bold text-rose-700">Duplicate</div>
+          </div>
+          <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs text-rose-700 shrink-0" :disabled="busy" @click="removeRow(row)">Hatao</button>
+        </div>
+      </article>
+      <p v-if="!visibleRows.length" class="text-center text-sm text-slate-400 py-6">Koi payment entry nahi.</p>
     </div>
 
-    <div class="pp-card overflow-x-auto">
+    <div class="hidden lg:block pp-card overflow-x-auto">
       <table class="w-full text-sm min-w-[960px]">
         <thead class="bg-slate-50 text-xs uppercase text-slate-500">
           <tr>

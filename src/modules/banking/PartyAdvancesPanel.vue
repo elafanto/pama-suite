@@ -163,17 +163,44 @@ async function refresh() {
       </div>
     </div>
 
-    <div class="pp-card p-4 flex flex-wrap items-center gap-3">
-      <select v-model="filter" class="pp-input max-w-[160px] text-sm">
-        <option value="open">Open / partial</option>
-        <option value="all">All</option>
-        <option value="in">Customer (in)</option>
-        <option value="out">Vendor (out)</option>
-      </select>
-      <input v-model="search" type="search" class="pp-input flex-1 min-w-[12rem] text-sm" placeholder="Party, narration…" />
+    <div class="pp-card p-3 space-y-2">
+      <input v-model="search" type="search" class="pp-input w-full text-sm" placeholder="Party, narration" />
+      <div class="flex gap-2 overflow-x-auto">
+        <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'open' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'open'">Khula</button>
+        <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'all' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'all'">Sab</button>
+        <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'in' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'in'">Customer</button>
+        <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'out' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'out'">Vendor</button>
+      </div>
     </div>
 
-    <div class="pp-card overflow-x-auto">
+    <div class="lg:hidden space-y-2">
+      <article v-for="row in rows" :key="row.id" class="pp-card p-3">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="font-semibold text-navy truncate">{{ row.party_name }}</div>
+            <div class="text-xs text-slate-500">
+              {{ row.date }} · {{ row.direction === 'in' ? 'Customer' : 'Vendor' }} · {{ row.mode }}
+            </div>
+            <div v-if="row.narration" class="text-xs text-slate-500 truncate">{{ row.narration }}</div>
+          </div>
+          <div class="text-right shrink-0">
+            <div class="font-bold text-navy tabular-nums">₹{{ n2(row.remaining) }}</div>
+            <div class="text-[11px] text-slate-400">of ₹{{ n2(row.amount) }}</div>
+            <div class="text-[11px] uppercase text-slate-500">{{ row.status }}</div>
+          </div>
+        </div>
+        <button
+          v-if="row.status === 'open' && !(row.applications || []).length"
+          type="button"
+          class="pp-btn pp-btn-ghost !py-1 text-xs text-rose-700 mt-2"
+          :disabled="busy"
+          @click="reverseAdvance(row.id, row.party_name)"
+        >Reverse</button>
+      </article>
+      <p v-if="!rows.length" class="text-center text-sm text-slate-400 py-6">Koi advance nahi.</p>
+    </div>
+
+    <div class="hidden lg:block pp-card overflow-x-auto">
       <table class="w-full text-sm min-w-[880px]">
         <thead class="bg-slate-50 text-xs uppercase text-slate-500">
           <tr>
