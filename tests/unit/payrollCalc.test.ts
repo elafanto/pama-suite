@@ -27,13 +27,16 @@ import {
   hasCompleteWorkingDuty,
   isStaffInPeriod,
   lineBalanceDue,
+  lineDutyHours,
   lineHasRecordedPayment,
   monthExpectedDutyHours,
   monthWorkingDayCount,
+  payrollLineRebuildAllowed,
   periodLastDate,
   sortAdvanceItems,
   staffSalaryForPeriod,
   staffDutyHours,
+  staffForPayrollRebuild,
   staffWithSalaryForPeriod,
   sumActualDutyHours,
   summarizeDayHours,
@@ -799,5 +802,68 @@ describe('12 hour working day', () => {
     expect(line.days_half).toBe(1)
     expect(line.earned).toBe(29832)
     expect(breakdownDay(dayFromPreset('sunday'), { hoursPerDay: 12 }).paid).toBe(12)
+  })
+
+  it('rebuild keeps the line 12h wage after the staff master switches to 8h', () => {
+    const staff: Staff = {
+      id: 's12',
+      firm_id: 'f1',
+      name: 'Twelve',
+      phone: '',
+      designation: 'Loader',
+      pay_type: 'monthly',
+      monthly_amount: 30000,
+      daily_wage: 1000,
+      hourly_wage: 125,
+      duty_hours_per_day: 8,
+      bank: '',
+      acno: '',
+      ifsc: '',
+      acname: '',
+      is_active: true,
+      created_at: '',
+      updated_at: '',
+      is_deleted: false,
+    }
+    const current = staffWithSalaryForPeriod(staff, '2026-09')
+    expect(current.duty_hours_per_day).toBe(8)
+    expect(current.hourly_wage).toBe(125)
+
+    const rated = staffForPayrollRebuild(staff, '2026-09', {
+      hourly_wage: 84,
+      duty_hours_per_day: 12,
+    })
+    expect(rated.duty_hours_per_day).toBe(12)
+    expect(rated.hourly_wage).toBe(84)
+
+    const line = buildPayrollLine(
+      rated,
+      { '01': { duty_hours: 10, off_paid: false, ot_hours: 0, kind: 'work' } },
+      undefined,
+      2026,
+      9,
+      0,
+      0,
+    )
+    expect(line.duty_hours_per_day).toBe(12)
+    expect(line.hourly_wage).toBe(84)
+    expect(line.total_off_unpaid_hours).toBe(2)
+    expect(line.total_ot_hours).toBe(0)
+
+    const fresh = staffForPayrollRebuild(staff, '2026-09', null)
+    expect(fresh.duty_hours_per_day).toBe(8)
+    expect(fresh.hourly_wage).toBe(125)
+    expect(lineDutyHours({ duty_hours_per_day: 12 }, staff)).toBe(12)
+    expect(lineDutyHours(undefined, staff)).toBe(8)
+  })
+
+  it('does not rebuild a paid month or a line that already has money', () => {
+    const open = { payments: [], paid_amount: 0, pay_status: 'pending' as const }
+    const paid = { payments: [{ date: '2026-09-30', amount: 100, mode: 'cash' as const }], paid_amount: 100, pay_status: 'partial' as const }
+    expect(payrollLineRebuildAllowed('draft', open)).toBe(true)
+    expect(payrollLineRebuildAllowed('partial', open)).toBe(true)
+    expect(payrollLineRebuildAllowed('paid', open)).toBe(false)
+    expect(payrollLineRebuildAllowed('partial', paid)).toBe(false)
+    expect(payrollLineRebuildAllowed('draft', paid)).toBe(false)
   })
 })

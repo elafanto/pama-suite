@@ -1,6 +1,6 @@
 import { db } from '@/data/db'
 import { uid, nowISO } from '@/data/util'
-import { allocateBillNo, findDuplicateBillNoGroups, resolveNextSequence } from '@/services/invoiceNumber'
+import { resolveNextSequence } from '@/services/invoiceNumber'
 import { normalizeGstType } from '@/services/gst'
 import {
   applyImportedSignatureBackup,
@@ -544,21 +544,11 @@ async function importLegacyBilling(data: any, mode: ImportMode): Promise<ImportR
 }
 
 async function repairImportedInvoiceNumbers() {
+  // Never rewrite a printed bill number on import. Only lift next_bill_no
+  // so the next new invoice does not reuse an existing number.
   const allFirms = await db.firms.filter((f) => !f.is_deleted).toArray()
   for (const f of allFirms) {
-    let invs = await db.invoices.where('firm_id').equals(f.id).toArray()
-    const active = invs.filter((i) => !i.is_deleted)
-    for (const group of findDuplicateBillNoGroups(active)) {
-      const ordered = [...group].sort((a, b) =>
-        (a.created_at || a.updated_at || '').localeCompare(b.created_at || b.updated_at || ''),
-      )
-      for (const dup of ordered.slice(1)) {
-        const { billNo } = allocateBillNo(f, invs, dup.date)
-        const updated = { ...dup, bill_no: billNo, updated_at: nowISO(), _dirty: true }
-        await db.invoices.put(updated)
-        invs = invs.map((i) => i.id === dup.id ? updated : i)
-      }
-    }
+    const invs = await db.invoices.where('firm_id').equals(f.id).toArray()
     const resolved = resolveNextSequence(f, invs)
     if ((f.next_bill_no || 1) < resolved) {
       await db.firms.put({ ...f, next_bill_no: resolved, updated_at: nowISO(), _dirty: true })

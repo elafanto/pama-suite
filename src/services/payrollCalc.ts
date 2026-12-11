@@ -145,6 +145,43 @@ export function staffWithSalaryForPeriod(staff: Staff, period: string): Staff {
   return { ...staff, monthly_amount, daily_wage: rates.daily_wage, hourly_wage: rates.hourly_wage }
 }
 
+/**
+ * Rebuild uses the line's saved day length and hourly wage.
+ * A later change on the staff master must not reprice this month.
+ * A new line (no saved wage / day) still uses the current staff rates.
+ */
+export function staffForPayrollRebuild(
+  staff: Staff,
+  period: string,
+  existing?: Pick<PayrollLine, 'hourly_wage' | 'duty_hours_per_day'> | null,
+): Staff {
+  const rated = staffWithSalaryForPeriod(staff, period)
+  if (!existing) return rated
+  const savedDay = existing.duty_hours_per_day === 12 || existing.duty_hours_per_day === 8
+    ? existing.duty_hours_per_day
+    : undefined
+  // No day snapshot on the line — keep using the current staff master.
+  if (!savedDay) return rated
+  const savedHourly = Number(existing.hourly_wage)
+  const hourly = Number.isFinite(savedHourly)
+    ? Math.max(0, savedHourly)
+    : deriveWageRates(rated.monthly_amount, periodCalendarDays(period), savedDay).hourly_wage
+  return {
+    ...rated,
+    duty_hours_per_day: savedDay,
+    hourly_wage: hourly,
+  }
+}
+
+/** Day length for attendance stamps: the line snapshot, else the staff master. */
+export function lineDutyHours(
+  line?: { duty_hours_per_day?: number | null } | null,
+  staff?: { duty_hours_per_day?: number | null } | null,
+): 8 | 12 {
+  if (line?.duty_hours_per_day === 12 || line?.duty_hours_per_day === 8) return line.duty_hours_per_day
+  return staffDutyHours(staff)
+}
+
 export function staffDisplayRates(
   staff: Pick<Staff, 'monthly_amount' | 'salary_history' | 'duty_hours_per_day'>,
   refPeriod = currentPeriod(),
@@ -490,6 +527,15 @@ export function deriveLinePayStatus(line: Pick<PayrollLine, 'net_pay' | 'payment
 /** True when real money was recorded against the line (blocks attendance edits). */
 export function lineHasRecordedPayment(line: Pick<PayrollLine, 'payments' | 'paid_amount' | 'pay_status'>): boolean {
   return sumLinePayments(line) > 0
+}
+
+/** Paid month and any line that already has money stay as saved. */
+export function payrollLineRebuildAllowed(
+  runStatus: string | undefined,
+  line: Pick<PayrollLine, 'payments' | 'paid_amount' | 'pay_status'>,
+): boolean {
+  if (runStatus === 'paid') return false
+  return !lineHasRecordedPayment(line)
 }
 
 export function normalizePayrollLine(line: PayrollLine, runStatus?: string): PayrollLine {

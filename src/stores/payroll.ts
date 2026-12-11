@@ -26,16 +26,18 @@ import {
   isStaffEmployedOnDay,
   isSunday,
   lineBalanceDue,
+  lineDutyHours,
   lineHasRecordedPayment,
   normalizeDayHours,
   normalizePayrollLine,
+  payrollLineRebuildAllowed,
   periodCalendarDays,
   periodLabel,
   periodLastDate,
   resolveRunAdvanceRange,
   staffDisplayRates,
   staffDutyHours,
-  staffWithSalaryForPeriod,
+  staffForPayrollRebuild,
   sumLinePayments,
   sumPayrollLines,
   upsertSalaryHistoryEntry,
@@ -172,7 +174,7 @@ export const usePayrollStore = defineStore('payroll', () => {
     }
 
     return buildPayrollLine(
-      staffWithSalaryForPeriod(staff, run.period),
+      staffForPayrollRebuild(staff, run.period, existing),
       dayHours,
       legacyMarks,
       run.year,
@@ -436,6 +438,7 @@ export const usePayrollStore = defineStore('payroll', () => {
 
     const lines: PayrollLine[] = [
       ...kept.map((line) => {
+        if (!payrollLineRebuildAllowed(run.status, line)) return line
         const staff = eligible.find((s) => s.id === line.staff_id)
         if (!staff) return line
         return buildLineForStaff(staff, run, normalizeDayHours(line), line.attendance, line)
@@ -510,7 +513,9 @@ export const usePayrollStore = defineStore('payroll', () => {
     const lines = run.lines
       .filter((line) => staffById.has(line.staff_id))
       .map((line) => {
+        if (!payrollLineRebuildAllowed(run.status, line)) return line
         const staff = staffById.get(line.staff_id)!
+        const dayLen = lineDutyHours(line, staff)
         const day_hours = { ...normalizeDayHours(line) }
         for (const d of days) {
           if (!isStaffEmployedOnDay(staff, run.year, run.month, d)) continue
@@ -523,7 +528,7 @@ export const usePayrollStore = defineStore('payroll', () => {
           }
           day_hours[d] = preserveHours
             ? applyDayPresetPreservingHours(day_hours[d], preset)
-            : { ...dayFromPreset(preset, staffDutyHours(staff)) }
+            : { ...dayFromPreset(preset, dayLen) }
         }
         return buildLineForStaff(staff, run, day_hours, line.attendance, line)
       })

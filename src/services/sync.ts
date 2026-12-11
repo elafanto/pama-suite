@@ -3,7 +3,7 @@ import { nowISO } from '@/data/util'
 import { getSupabase } from '@/services/supabase'
 import { reloadAllStores } from '@/services/reloadStores'
 import { useAuthStore } from '@/stores/auth'
-import { allocateBillNo, findDuplicateBillNoGroups, resolveNextSequence } from '@/services/invoiceNumber'
+import { resolveNextSequence } from '@/services/invoiceNumber'
 import type {
   Firm, Party, Item, Invoice, Purchase, Recipe, Account, Voucher, ItemStockMovement, DashboardTodo,
   DocumentAttachment,
@@ -97,6 +97,31 @@ function isNewer(remote: string, local?: string): boolean {
   return new Date(remote).getTime() > new Date(local).getTime()
 }
 
+/**
+ * Local row is unsynced and cloud is newer — keep both.
+ * Do not copy cloud over local, and do not push local over cloud.
+ */
+export function shouldKeepBothCopies(
+  local: { updated_at?: string; _dirty?: boolean } | null | undefined,
+  remoteUpdatedAt?: string | null,
+): boolean {
+  if (!local?._dirty) return false
+  if (!remoteUpdatedAt) return false
+  return isNewer(remoteUpdatedAt, local.updated_at)
+}
+
+export function partyKindFromCloud(value: unknown): 'firm' | 'individual' | undefined {
+  return value === 'firm' || value === 'individual' ? value : undefined
+}
+
+/** Cloud kind wins when present. Missing column/value keeps the local kind. */
+export function partyKindAfterPull(
+  cloud: unknown,
+  local?: 'firm' | 'individual' | null,
+): 'firm' | 'individual' | undefined {
+  return partyKindFromCloud(cloud) ?? partyKindFromCloud(local)
+}
+
 const PULL_PAGE_SIZE = 1000
 const EPOCH_ISO = '1970-01-01T00:00:00.000Z'
 const LAST_SYNC_AT_KEY = 'pama_last_sync_at'
@@ -156,7 +181,7 @@ function withWarnings(message: string, warnings?: string[]): string {
 }
 
 function dirtyPullWarning(localName: SyncTable): string {
-  return `Skipped incoming "${TABLE_MAP[localName]}" updates because matching local rows have unsynced changes. Local rows stay dirty; resolve conflicts before accepting those cloud updates.`
+  return `Skipped "${TABLE_MAP[localName]}" — local aur cloud dono badle. Dono copy rakhi: local overwrite nahi, cloud overwrite nahi.`
 }
 
 function runSingleFlightSync(work: () => Promise<string>): Promise<string> {
@@ -248,7 +273,24 @@ async function upsertCloudRow(
   remoteName: string,
   rec: any,
   cloudUpdatedAt: string,
-): Promise<{ error?: string; skipped?: string }> {
+  opts?: { skipIfRemoteNewer?: boolean },
+): Promise<{ error?: string; skipped?: string; held?: boolean }> {
+  if (opts?.skipIfRemoteNewer) {
+    const { data: remoteRow, error: readErr } = await sb
+      .from(remoteName)
+      .select('updated_at')
+      .eq('id', rec.id)
+      .eq('org_id', orgId)
+      .maybeSingle()
+    if (readErr) {
+      if (!isMissingRemoteTableError(readErr.message || '')) {
+        return { error: readErr.message || 'Cloud read failed' }
+      }
+    } else if (shouldKeepBothCopies(rec, remoteRow?.updated_at)) {
+      return { held: true }
+    }
+  }
+
   const row: any = {
     id: rec.id,
     org_id: orgId,
@@ -286,6 +328,8 @@ async function upsertCloudRow(
       bank: rec.bank, acno: rec.acno, ifsc: rec.ifsc, acname: rec.acname,
       payment_days: normalizePaymentDays(rec.payment_days),
     })
+    const kind = partyKindFromCloud(rec.party_kind)
+    if (kind) row.party_kind = kind
   } else if (localName === 'items') {
     Object.assign(row, {
       firm_id: rec.firm_id, name: rec.name, unit: rec.unit, hsn: rec.hsn,
@@ -303,7 +347,7 @@ async function upsertCloudRow(
     // Older Supabase schemas keep syncing core data until the latest migration is applied.
     for (const k of [
       'signature', 'track_stock', 'opening_stock', 'reorder_level', 'purchase_rate',
-      'locked_sales_months', 'payment_days',
+      'locked_sales_months', 'payment_days', 'party_kind',
       'cn_prefix', 'next_cn_no', 'dn_prefix', 'next_dn_no',
     ]) {
       delete row[k]
@@ -319,37 +363,23 @@ async function upsertCloudRow(
 }
 
 async function repairLocalInvoiceNumberState(): Promise<number> {
-  let repaired = 0
+  // Printed bill numbers stay as printed. Only raise the next-number counter
+  // when it is behind existing invoices, so the next new bill does not collide.
+  let raised = 0
   const firms = await db.firms.filter((f) => !f.is_deleted).toArray()
   for (const firm of firms) {
-    // Include soft-deleted so cancelled bill numbers are never reassigned.
-    let invoices = await db.invoices.where('firm_id').equals(firm.id).toArray()
-    const active = invoices.filter((b) => !b.is_deleted)
-    const groups = findDuplicateBillNoGroups(active)
-    for (const group of groups) {
-      const ordered = [...group].sort((a, b) =>
-        (a.created_at || a.updated_at || '').localeCompare(b.created_at || b.updated_at || ''),
-      )
-      for (const dup of ordered.slice(1)) {
-        const { billNo } = allocateBillNo(firm, invoices, dup.date)
-        const updated = { ...dup, bill_no: billNo, updated_at: nowISO(), _dirty: true }
-        await db.invoices.put(updated)
-        invoices = invoices.map((b) => (b.id === dup.id ? updated : b))
-        repaired++
-      }
-    }
-    const freshInvoices = await db.invoices.where('firm_id').equals(firm.id).toArray()
-    const resolved = resolveNextSequence(firm, freshInvoices)
+    const invoices = await db.invoices.where('firm_id').equals(firm.id).toArray()
+    const resolved = resolveNextSequence(firm, invoices)
     if ((firm.next_bill_no || 1) < resolved) {
       await db.firms.put({ ...firm, next_bill_no: resolved, updated_at: nowISO(), _dirty: true })
-      repaired++
+      raised++
     }
   }
-  return repaired
+  return raised
 }
 
 /** Push dirty payroll rows immediately after attendance save (multi-device sync). */
-export async function pushPayrollDirtyToCloud(): Promise<{ ok: boolean; pushed: number; error?: string }> {
+export async function pushPayrollDirtyToCloud(): Promise<{ ok: boolean; pushed: number; held?: boolean; error?: string }> {
   const auth = useAuthStore()
   const sb = getSupabase()
   if (!sb || !auth.canSync || !auth.orgId) {
@@ -357,6 +387,7 @@ export async function pushPayrollDirtyToCloud(): Promise<{ ok: boolean; pushed: 
   }
 
   let pushed = 0
+  let held = false
   const orgId = auth.orgId
   const cloudUpdatedAt = nowISO()
 
@@ -367,14 +398,20 @@ export async function pushPayrollDirtyToCloud(): Promise<{ ok: boolean; pushed: 
     const dirty = await table.filter((r: any) => r._dirty === true).toArray()
 
     for (const rec of dirty) {
-      const result = await upsertCloudRow(sb, orgId, localName, remoteName, rec, cloudUpdatedAt)
-      if (result.error) return { ok: false, pushed, error: result.error }
+      const result = await upsertCloudRow(sb, orgId, localName, remoteName, rec, cloudUpdatedAt, {
+        skipIfRemoteNewer: true,
+      })
+      if (result.error) return { ok: false, pushed, held, error: result.error }
+      if (result.held) {
+        held = true
+        continue
+      }
       await table.update(rec.id, { _dirty: false, updated_at: cloudUpdatedAt })
       pushed++
     }
   }
 
-  return { ok: true, pushed }
+  return { ok: true, pushed, held }
 }
 
 /** After local payroll save, push table rows + org_settings snapshot when cloud is ready. */
@@ -382,7 +419,9 @@ export async function syncPayrollToCloudIfReady(): Promise<void> {
   const auth = useAuthStore()
   if (!auth.canSync) return
   try {
-    await pushPayrollDirtyToCloud()
+    const rowPush = await pushPayrollDirtyToCloud()
+    // A newer cloud payroll row stays on the server. Do not replace the snapshot either.
+    if (rowPush.held) return
     await pushPayrollToCloud()
   } catch {
     /* non-blocking */
@@ -408,8 +447,14 @@ export async function pushDirtyToCloud(): Promise<{ ok: boolean; pushed: number;
     const dirty = await table.filter((r: any) => r._dirty === true).toArray()
 
     for (const rec of dirty) {
-      const result = await upsertCloudRow(sb, orgId, localName, remoteName, rec, cloudUpdatedAt)
+      const result = await upsertCloudRow(sb, orgId, localName, remoteName, rec, cloudUpdatedAt, {
+        skipIfRemoteNewer: true,
+      })
       if (result.error) return { ok: false, pushed, error: result.error, warnings: uniqWarnings(warnings) }
+      if (result.held) {
+        warnings.push(dirtyPullWarning(localName))
+        continue
+      }
       if (result.skipped) {
         warnings.push(result.skipped)
         break
@@ -484,7 +529,7 @@ export async function pullFromCloud(since?: string): Promise<{ ok: boolean; pull
     noteCloudTs(row.updated_at)
     const local = await table.get(row.id)
     if (!isNewer(row.updated_at, local?.updated_at)) return
-    if ((local as any)?._dirty) {
+    if (shouldKeepBothCopies(local, row.updated_at)) {
       warnings.push(dirtyPullWarning(localName))
       return
     }
@@ -528,7 +573,7 @@ export async function pullFromCloud(since?: string): Promise<{ ok: boolean; pull
       noteCloudTs(firm.updated_at)
       const local = await db.firms.get(firm.id)
       if (local && isNewer(firm.updated_at, local.updated_at)) {
-        if (local._dirty) {
+        if (shouldKeepBothCopies(local, firm.updated_at)) {
           warnings.push(dirtyPullWarning('firms'))
           continue
         }
@@ -558,6 +603,7 @@ export async function pullFromCloud(since?: string): Promise<{ ok: boolean; pull
 
     const parties = await fetchAllOrgRows(sb, 'parties', orgId, sinceIso, '*')
     for (const r of parties) {
+      const localParty = await db.parties.get(r.id)
       const party: Party = {
         id: r.id,
         firm_id: r.firm_id,
@@ -571,6 +617,7 @@ export async function pullFromCloud(since?: string): Promise<{ ok: boolean; pull
         pin: r.pin || '',
         state: r.state || '',
         is_consumer: r.is_consumer,
+        party_kind: partyKindAfterPull(r.party_kind, localParty?.party_kind),
         bank: r.bank || '',
         acno: r.acno || '',
         ifsc: r.ifsc || '',
@@ -672,7 +719,7 @@ export async function runFullPullFromCloud(): Promise<string> {
     ])
     const message = withWarnings(
       pull.pulled || repaired || payrollPull.restored
-        ? `Full pull: ${pull.pulled} records${repaired ? `, repaired ${repaired}` : ''}${payrollPull.restored ? `, payroll ${payrollPull.restored}` : ''}${deduped ? `, deduped ${deduped}` : ''}`
+        ? `Full pull: ${pull.pulled} records${repaired ? ', next bill no updated' : ''}${payrollPull.restored ? `, payroll ${payrollPull.restored}` : ''}${deduped ? `, deduped ${deduped}` : ''}`
         : 'Cloud has no data for this account',
       warnings,
     )
@@ -712,7 +759,12 @@ export async function runSync(): Promise<string> {
     const docUpload = await pushPendingDocumentUploads()
     const push = await pushDirtyToCloud()
     const sigPush = await pushSignaturesToCloud()
-    const payrollPush = await pushPayrollToCloud()
+    const payrollConflict = (push.warnings || []).some((w) =>
+      w.includes('"staff"') || w.includes('"staff_advances"') || w.includes('"payroll_runs"'),
+    )
+    const payrollPush = payrollConflict
+      ? { ok: false, error: undefined }
+      : await pushPayrollToCloud()
     if (!push.ok) {
       const message = push.error || 'Sync failed'
       rememberSyncResult(message, message)
@@ -722,7 +774,7 @@ export async function runSync(): Promise<string> {
     if (pull.pulled > 0 || sigPull.restored > 0 || payrollPull.restored > 0 || deduped > 0) await reloadAllStores()
     const parts: string[] = []
     if (pull.pulled) parts.push(`pulled ${pull.pulled}`)
-    if (repaired) parts.push(`repaired ${repaired}`)
+    if (repaired) parts.push('next bill no updated')
     if (push.pushed) parts.push(`pushed ${push.pushed}`)
     if (sigPull.restored) parts.push(`signatures pulled ${sigPull.restored}`)
     if (sigPush.ok) parts.push('signatures backed up')

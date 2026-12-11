@@ -1,6 +1,6 @@
 import { db } from '@/data/db'
 import { nowISO } from '@/data/util'
-import { attendanceScore, dedupeAllPayrollRuns } from '@/services/payrollRuns'
+import { dedupeAllPayrollRuns } from '@/services/payrollRuns'
 import type { PayrollRun, Staff, StaffAdvance } from '@/types/models'
 
 export interface PayrollBackupBundle {
@@ -67,9 +67,8 @@ export async function applyImportedPayrollBackup(
     if (!rows?.length) return
     for (const row of rows) {
       const existing = await db.payroll_runs.get(row.id)
-      if (skipDirty && existing?._dirty) {
-        if (attendanceScore(row) <= attendanceScore(existing)) continue
-      }
+      // Dirty local and a different cloud snapshot: keep both. Do not overwrite.
+      if (skipDirty && existing?._dirty) continue
       if (!existing || isNewer(row.updated_at, existing.updated_at)) {
         await db.payroll_runs.put({
           ...row,
