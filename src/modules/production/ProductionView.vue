@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useFirmStore } from '@/stores/firm'
 import { usePartyStore } from '@/stores/parties'
@@ -20,6 +20,33 @@ const route = useRoute()
 type ProductionTab = 'jobs' | 'reels' | 'daily' | 'consumables' | 'reports'
 
 const activeTab = ref<ProductionTab>(route.path === '/paper-reels' ? 'reels' : 'daily')
+const breakdownBarEl = ref<HTMLElement | null>(null)
+const stockBarEl = ref<HTMLElement | null>(null)
+const breakdownHeadTop = ref(0)
+const stockHeadTop = ref(0)
+let reelBarObservers: ResizeObserver[] = []
+
+function bindReelHeaderOffsets() {
+  reelBarObservers.forEach((observer) => observer.disconnect())
+  reelBarObservers = []
+  const pairs: Array<[HTMLElement | null, { value: number }]> = [
+    [breakdownBarEl.value, breakdownHeadTop],
+    [stockBarEl.value, stockHeadTop],
+  ]
+  for (const [el, target] of pairs) {
+    if (!el) continue
+    const apply = () => { target.value = Math.ceil(el.getBoundingClientRect().height) }
+    apply()
+    const observer = new ResizeObserver(apply)
+    observer.observe(el)
+    reelBarObservers.push(observer)
+  }
+}
+
+watch(activeTab, (tab) => {
+  if (tab !== 'reels') return
+  nextTick(bindReelHeaderOffsets)
+})
 const selectedJobId = ref('')
 const tabItems: { id: ProductionTab; label: string }[] = [
   { id: 'daily', label: 'Daily Entry' },
@@ -1194,11 +1221,16 @@ onMounted(async () => {
   await Promise.all([production.load(), partyStore.load(), itemStore.load()])
   selectedJobId.value = production.jobs[0]?.id || ''
   stageForm.job_id = openJobs.value[0]?.id || ''
+  if (activeTab.value === 'reels') nextTick(bindReelHeaderOffsets)
+})
+
+onBeforeUnmount(() => {
+  reelBarObservers.forEach((observer) => observer.disconnect())
 })
 </script>
 
 <template>
-  <div class="p-6 max-w-7xl mx-auto space-y-6">
+  <div class="p-4 sm:p-6 mx-auto space-y-4" :class="activeTab === 'reels' ? 'max-w-none' : 'max-w-7xl'">
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
       <div>
         <h1 class="text-2xl font-bold tracking-tight">Production</h1>
@@ -1463,8 +1495,8 @@ onMounted(async () => {
           </div>
         </div>
 
-        <section>
-          <div class="sticky top-0 z-20 bg-[#f0f4f8] py-2">
+        <section :style="{ '--reel-head-top': breakdownHeadTop + 'px' }">
+          <div ref="breakdownBarEl" class="sticky top-0 z-40 bg-[#f0f4f8] py-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <h3 class="font-semibold text-sm text-navy">Breakdown · GSM / BF / Deckle / Color</h3>
               <div class="flex flex-wrap items-center gap-2">
@@ -1477,9 +1509,9 @@ onMounted(async () => {
               </div>
             </div>
           </div>
-          <div class="pp-card overflow-x-auto">
-          <table class="w-full text-xs min-w-[720px]">
-            <thead class="text-xs uppercase text-slate-500 bg-slate-50">
+          <div class="pp-card">
+          <table class="w-full text-xs">
+            <thead class="reel-colhead text-[10px] uppercase text-slate-500">
               <tr>
                 <th class="p-2" :class="breakdownSort.thClass('paper_type')" @click="breakdownSort.toggle('paper_type')">Type{{ breakdownSort.indicator('paper_type') }}</th>
                 <th class="p-2" :class="breakdownSort.thClass('gsm')" @click="breakdownSort.toggle('gsm')">GSM{{ breakdownSort.indicator('gsm') }}</th>
@@ -1528,8 +1560,8 @@ onMounted(async () => {
       </div>
 
       <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
-      <section class="xl:col-span-2 pp-card p-3">
-        <div class="sticky top-0 z-30 -mx-3 -mt-3 mb-2 border-b border-slate-200 bg-white px-3 pb-2 pt-2">
+      <section class="xl:col-span-2 pp-card p-3 min-w-0" :style="{ '--reel-head-top': stockHeadTop + 'px' }">
+        <div ref="stockBarEl" class="sticky top-0 z-40 -mx-3 -mt-3 border-b border-slate-200 bg-white px-3 pb-2 pt-2">
           <div class="flex flex-wrap items-center gap-2">
             <h2 class="font-semibold text-navy">Paper Reel Stock</h2>
             <span class="text-xs text-slate-500">
@@ -1620,15 +1652,14 @@ onMounted(async () => {
             Active reel nahi. Pehle Add Reel se stock daalo.
           </p>
         </div>
-      <div class="overflow-x-auto">
-        <table class="w-full text-sm min-w-[1280px]">
-          <thead class="text-xs uppercase text-slate-500 bg-slate-50">
+      <div>
+        <table class="reel-stock-table w-full text-xs">
+          <thead class="reel-colhead text-[10px] uppercase text-slate-500">
             <tr>
-              <th class="p-3 text-center sticky left-0 z-10 bg-slate-50 min-w-[4.5rem]">
-                <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-600 mb-1">Select</div>
+              <th class="pin-left text-center min-w-[2.5rem]">
                 <input
                   type="checkbox"
-                  class="h-4 w-4"
+                  class="h-3.5 w-3.5"
                   :checked="allSelectableChecked"
                   :disabled="!selectableFilteredReels.length"
                   title="Select all active reels in this list"
@@ -1643,11 +1674,11 @@ onMounted(async () => {
               <th class="p-3" :class="reelSort.thClass('bf')" @click="reelSort.toggle('bf')">BF{{ reelSort.indicator('bf') }}</th>
               <th class="p-3" :class="reelSort.thClass('color')" @click="reelSort.toggle('color')">Color{{ reelSort.indicator('color') }}</th>
               <th class="p-3" :class="reelSort.thClass('rate', 'right')" @click="reelSort.toggle('rate', 'desc')" title="₹ per KG">Rate ₹/KG{{ reelSort.indicator('rate') }}</th>
-              <th class="p-3" title="Add / Edit pe jo remark — kis party ya order ke liye reel rakhi">For (party/order)</th>
-              <th class="p-3" title="Consume pe likha remark / job — kab aur kis pe use hui">Consumed on</th>
+              <th class="p-3" title="Add / Edit pe jo remark">For</th>
+              <th class="p-3" title="Consume pe likha remark / job">On</th>
               <th class="p-3" :class="reelSort.thClass('opening', 'right')" @click="reelSort.toggle('opening', 'desc')">Opening KG{{ reelSort.indicator('opening') }}</th>
               <th class="p-3" :class="reelSort.thClass('current', 'right')" @click="reelSort.toggle('current', 'desc')">Qty left{{ reelSort.indicator('current') }}</th>
-              <th class="p-3 text-right">Remaining (KG / Dia)</th>
+              <th class="p-3 text-right" title="Remaining KG or diameter">Left</th>
               <th class="p-3" :class="reelSort.thClass('status', 'center')" @click="reelSort.toggle('status')">Status{{ reelSort.indicator('status') }}</th>
               <th class="p-3 text-right">Action</th>
             </tr>
@@ -1685,12 +1716,12 @@ onMounted(async () => {
               <td class="p-3 text-right font-mono" :class="(Number(reel.rate) || 0) > 0 ? 'text-slate-800' : 'text-slate-400'">
                 {{ formatReelRate(reel.rate) }}
               </td>
-              <td class="p-3 text-xs text-slate-700 max-w-[11rem]">
-                <span class="line-clamp-2" :title="reel.remark || ''">{{ reel.remark || '—' }}</span>
+              <td class="text-xs text-slate-700 max-w-[8rem]">
+                <span class="block truncate" :title="reel.remark || ''">{{ reel.remark || '—' }}</span>
               </td>
-              <td class="p-3 text-xs text-slate-600 max-w-[14rem]">
+              <td class="text-xs text-slate-600 max-w-[9rem]">
                 <span
-                  class="line-clamp-3"
+                  class="block truncate"
                   :title="reelConsumeInfo(reel.id).detail || reelConsumeInfo(reel.id).short"
                 >{{ reelConsumeInfo(reel.id).short }}</span>
               </td>
@@ -1701,7 +1732,7 @@ onMounted(async () => {
               >{{ n2(reel.current_weight) }}</td>
               <td class="p-3 text-right">
                 <template v-if="reel.status === 'active' && reel.current_weight > 0">
-                  <div class="inline-flex flex-col items-end gap-1 min-w-[9rem]">
+                  <div class="inline-flex flex-col items-end gap-0.5">
                     <div class="flex gap-2 text-[10px]">
                       <label class="inline-flex items-center gap-0.5">
                         <input
@@ -1725,7 +1756,7 @@ onMounted(async () => {
                       type="number"
                       min="0"
                       step="0.001"
-                      class="pp-input !w-24 !py-1 text-right font-mono text-xs"
+                      class="pp-input !w-16 !py-0.5 text-right font-mono text-[11px]"
                       :value="remainingDrafts[reel.id]"
                       @input="remainingDrafts[reel.id] = Number(($event.target as HTMLInputElement).value)"
                       @keydown.enter.prevent="updateReelRemainingAction(reel)"
@@ -1748,42 +1779,34 @@ onMounted(async () => {
                 <span v-else class="font-mono text-slate-400">—</span>
               </td>
               <td class="p-3 text-center"><span class="pp-badge" :class="reel.status === 'active' ? 'bg-green-100 text-green-800' : 'bg-slate-100'">{{ reel.status }}</span></td>
-              <td class="p-3 text-right">
-                <div class="inline-flex flex-col items-end gap-1 min-w-[8rem]">
+              <td class="text-right">
+                <div class="inline-flex items-center justify-end gap-1">
                   <input
                     v-if="reel.status === 'active' && reel.current_weight > 0"
                     v-model="remainingRemarkDrafts[reel.id]"
-                    class="pp-input !py-1 !text-xs w-full"
-                    placeholder="Consume pe — kis party/order"
-                    title="Kis party / order / job pe use hui (Consumed on column me dikhega)"
+                    class="pp-input !py-0.5 !text-[11px] w-24"
+                    placeholder="Remark"
+                    title="Kis party / order / job pe use hui"
                   />
-                  <div class="inline-flex flex-wrap items-center justify-end gap-1">
                   <button
                     type="button"
-                    class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs"
-                    title="Galat specification (GSM/BF/deckle/type/reel no) correct karo"
+                    class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]"
+                    title="Galat specification correct karo"
                     @click="openEditReel(reel)"
-                  >
-                    Edit
-                  </button>
+                  >Edit</button>
                   <button
                     v-if="reel.status === 'active' && reel.current_weight > 0"
                     type="button"
-                    class="pp-btn pp-btn-primary !py-1 !px-2 text-xs"
-                    title="Remaining save (weight or dia→weight)"
+                    class="pp-btn pp-btn-primary !py-0.5 !px-1.5 text-[11px]"
+                    title="Remaining save"
                     @click="updateReelRemainingAction(reel)"
-                  >
-                    Update
-                  </button>
+                  >Update</button>
                   <button
                     type="button"
-                    class="pp-btn pp-btn-danger !py-1 !px-2 text-xs"
-                    title="Delete reel + linked movements"
+                    class="pp-btn pp-btn-danger !py-0.5 !px-1.5 text-[11px]"
+                    title="Delete reel"
                     @click="deleteOneReel(reel)"
-                  >
-                    Delete
-                  </button>
-                  </div>
+                  >Del</button>
                 </div>
               </td>
             </tr>
@@ -2528,3 +2551,25 @@ onMounted(async () => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.reel-colhead th {
+  position: sticky;
+  top: var(--reel-head-top, 0px);
+  z-index: 30;
+  background: #f8fafc;
+  box-shadow: inset 0 -1px 0 #e2e8f0;
+}
+.reel-colhead th.pin-left {
+  left: 0;
+  z-index: 35;
+}
+.reel-stock-table th,
+.reel-stock-table td {
+  padding: 0.2rem 0.35rem !important;
+  vertical-align: middle;
+}
+.reel-stock-table th {
+  white-space: nowrap;
+}
+</style>
