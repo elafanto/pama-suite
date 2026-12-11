@@ -116,9 +116,10 @@ function taxSplit(txval: number, rate: number, inter: boolean) {
   if (inter) {
     return { txval: r2(txval), rt: rate, iamt: tax, camt: 0, samt: 0, csamt: 0 }
   }
-  const camt = r2(Math.abs(tax) / 2) * (tax < 0 ? -1 : 1)
-  const samt = r2(tax - camt)
-  return { txval: r2(txval), rt: rate, iamt: 0, camt, samt, csamt: 0 }
+  // Portal RET00047: intra-state CGST and SGST must be exactly equal.
+  // An odd paisa is rounded the same way on both sides (1 paisa total drift is allowed).
+  const half = r2(Math.abs(tax) / 2) * (tax < 0 ? -1 : 1)
+  return { txval: r2(txval), rt: rate, iamt: 0, camt: half, samt: half, csamt: 0 }
 }
 
 function isInterPos(pos: string, firmState: string): boolean {
@@ -378,6 +379,12 @@ function buildCdnur(rows: GstrCdnurExportRow[], firmState: string) {
   })
 }
 
+function equalHalf(cgst: number, sgst: number, igst: number): { camt: number; samt: number } {
+  if (r2(igst) !== 0) return { camt: 0, samt: 0 }
+  const half = r2(Math.abs(r2(cgst) + r2(sgst)) / 2) * (cgst + sgst < 0 ? -1 : 1)
+  return { camt: half, samt: half }
+}
+
 function hsnDesc(raw: string): string {
   const s = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 30)
   return s || 'Goods'
@@ -397,8 +404,8 @@ function buildHsnBlock(rows: GstrHsnExportRow[]) {
       rt: Number(row.rate) || 0,
       txval: r2(row.taxableValue),
       iamt: r2(row.igst),
-      camt: r2(row.cgst),
-      samt: r2(row.sgst),
+      camt: equalHalf(row.cgst, row.sgst, row.igst).camt,
+      samt: equalHalf(row.cgst, row.sgst, row.igst).samt,
       csamt: typeof row.cess === 'number' ? r2(row.cess) : 0,
     })
   }

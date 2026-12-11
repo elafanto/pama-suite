@@ -221,7 +221,7 @@ describe('Table 12 B2C / CDNUR HSN tie-out', () => {
     expect(payload.hsnB2c[0].hsn).toBe('4819')
   })
 
-  it('rebalances CGST/SGST so halves always add to the row tax', () => {
+  it('keeps CGST and SGST exactly equal on an odd-paisa tax', () => {
     const inv = makeInvoice({
       id: 'odd',
       party_snapshot: { is_consumer: true, state: '05' },
@@ -235,11 +235,8 @@ describe('Table 12 B2C / CDNUR HSN tie-out', () => {
     })
     const rows = buildGstrHsnB2CExportRows([inv])
     expect(rows).toHaveLength(1)
-    const tax = rows[0].cgst + rows[0].sgst
-    expect(tax).toBe(1.53)
+    expect(rows[0].cgst).toBe(rows[0].sgst)
     expect(rows[0].cgst).toBe(0.77)
-    expect(rows[0].sgst).toBe(0.76)
-    expect(rows[0].cgst + rows[0].sgst).toBe(tax)
   })
 })
 

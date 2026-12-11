@@ -534,15 +534,15 @@ function buildHsnRows(invoices: Invoice[]): GstrHsnExportRow[] {
     }
   }
 
-  // Rebalance CGST/SGST on each aggregate row so halves always add to total tax.
+  // Portal rejects intra rows unless CGST and SGST are exactly equal.
   for (const row of map.values()) {
     if (row.igst !== 0) {
       row.cgst = 0
       row.sgst = 0
     } else {
-      const tax = r2(row.cgst + row.sgst)
-      row.cgst = r2(tax / 2)
-      row.sgst = r2(tax - row.cgst)
+      const half = r2(Math.abs(r2(row.cgst + row.sgst)) / 2) * (row.cgst + row.sgst < 0 ? -1 : 1)
+      row.cgst = half
+      row.sgst = half
     }
     row.totalValue = r2(row.taxableValue + row.igst + row.cgst + row.sgst)
   }

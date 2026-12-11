@@ -112,6 +112,37 @@ describe('gstrJson helpers', () => {
     expect(toPortalDate('2026-10-03')).toBe('03-10-2026')
   })
 
+  it('splits intra-state tax so CGST equals SGST (RET00047)', () => {
+    const json = buildGstr1PortalJson(
+      {
+        ...samplePayload,
+        b2b: [
+          {
+            recipientGstin: '05HCRPD4460H1ZG',
+            receiverName: 'Buyer',
+            invoiceNumber: 'INV-0091',
+            invoiceDate: '01-11-2026',
+            invoiceValue: 37721,
+            placeOfSupply: '05-Uttarakhand',
+            reverseCharge: 'N',
+            applicableTaxRatePct: '',
+            invoiceType: 'Regular B2B',
+            ecommerceGstin: '',
+            rate: 5,
+            taxableValue: 35925,
+            cessAmount: '',
+          },
+        ],
+        cdnr: [],
+      },
+      { gstin: '05DGKPP4479M1ZL', period: '2026-11' },
+    )
+    const det = (json.b2b as Array<{ inv: Array<{ itms: Array<{ itm_det: { camt: number; samt: number } }> }> }>)[0]
+      .inv[0].itms[0].itm_det
+    expect(det.camt).toBe(det.samt)
+    expect(det.camt).toBe(898.13)
+  })
+
   it('builds portal JSON matching sample shape', () => {
     const json = buildGstr1PortalJson(samplePayload, {
       gstin: '05DGKPP4479M1ZL',
