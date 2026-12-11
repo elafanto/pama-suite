@@ -1395,49 +1395,49 @@ onMounted(async () => {
       </div>
     </div>
 
-    <div v-else-if="activeTab === 'reels'" class="space-y-6">
+    <div v-else-if="activeTab === 'reels'" class="space-y-3">
       <div class="space-y-4">
         <div>
           <h2 class="text-lg font-semibold text-navy">Paper Reel Inventory Summary</h2>
           <p class="text-xs text-slate-500">Firm-scoped totals from reel stock and movement ledger (Kraft / Duplex, GSM, BF, deckle, color).</p>
         </div>
 
-        <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-7 gap-3">
-          <div class="pp-card p-4">
-            <div class="text-xs font-semibold text-slate-500 uppercase">Total Reels</div>
-            <div class="text-2xl font-bold text-navy mt-1">{{ reelInventory.totalReels }}</div>
+        <div class="grid grid-cols-3 sm:grid-cols-4 xl:grid-cols-7 gap-2">
+          <div class="pp-card p-2">
+            <div class="text-[10px] font-semibold text-slate-500 uppercase">Total Reels</div>
+            <div class="text-lg font-bold text-navy mt-1">{{ reelInventory.totalReels }}</div>
             <div class="text-xs text-slate-500 mt-1">{{ reelInventory.activeReels }} active</div>
           </div>
-          <div class="pp-card p-4 border-l-4 border-emerald-400">
+          <div class="pp-card p-2 border-l-4 border-emerald-400">
             <div class="text-xs font-semibold text-slate-500 uppercase">Available KG</div>
-            <div class="text-2xl font-bold text-emerald-700 mt-1 font-mono">{{ n2(reelInventory.currentWeight) }}</div>
+            <div class="text-lg font-bold text-emerald-700 mt-1 font-mono">{{ n2(reelInventory.currentWeight) }}</div>
           </div>
-          <div class="pp-card p-4 border-l-4 border-slate-400">
+          <div class="pp-card p-2 border-l-4 border-slate-400">
             <div class="text-xs font-semibold text-slate-500 uppercase">Consumed KG</div>
-            <div class="text-2xl font-bold text-slate-700 mt-1 font-mono">{{ n2(reelInventory.consumedWeight) }}</div>
+            <div class="text-lg font-bold text-slate-700 mt-1 font-mono">{{ n2(reelInventory.consumedWeight) }}</div>
             <div class="text-xs text-slate-500 mt-1">Ledger out {{ n2(reelInventory.movementConsumed) }} KG</div>
           </div>
-          <div class="pp-card p-4 border-l-4 border-blue-400">
+          <div class="pp-card p-2 border-l-4 border-blue-400">
             <div class="text-xs font-semibold text-slate-500 uppercase">Opening KG</div>
-            <div class="text-2xl font-bold text-blue-800 mt-1 font-mono">{{ n2(reelInventory.openingWeight) }}</div>
+            <div class="text-lg font-bold text-blue-800 mt-1 font-mono">{{ n2(reelInventory.openingWeight) }}</div>
           </div>
-          <div class="pp-card p-4 border-l-4 border-teal-400">
+          <div class="pp-card p-2 border-l-4 border-teal-400">
             <div class="text-xs font-semibold text-slate-500 uppercase">Avg Rate ₹/KG</div>
-            <div class="text-2xl font-bold text-teal-800 mt-1 font-mono">
+            <div class="text-lg font-bold text-teal-800 mt-1 font-mono">
               {{ reelInventory.averageRate == null ? '—' : n2(reelInventory.averageRate) }}
             </div>
             <div class="text-xs text-slate-500 mt-1">
               {{ reelInventory.ratedReels }} reel{{ reelInventory.ratedReels === 1 ? '' : 's' }} with rate
             </div>
           </div>
-          <div class="pp-card p-4 border-l-4 border-amber-400">
+          <div class="pp-card p-2 border-l-4 border-amber-400">
             <div class="text-xs font-semibold text-slate-500 uppercase">Low Stock</div>
-            <div class="text-2xl font-bold text-amber-600 mt-1">{{ reelInventory.lowStockReels }}</div>
+            <div class="text-lg font-bold text-amber-600 mt-1">{{ reelInventory.lowStockReels }}</div>
             <div class="text-xs text-slate-500 mt-1">reels &lt; {{ REEL_LOW_STOCK_KG }} KG or 15% left</div>
           </div>
-          <div class="pp-card p-4 border-l-4 border-red-400">
+          <div class="pp-card p-2 border-l-4 border-red-400">
             <div class="text-xs font-semibold text-slate-500 uppercase">Zero / Used</div>
-            <div class="text-2xl font-bold text-red-600 mt-1">{{ reelInventory.zeroStockReels + reelInventory.consumedReels }}</div>
+            <div class="text-lg font-bold text-red-600 mt-1">{{ reelInventory.zeroStockReels + reelInventory.consumedReels }}</div>
             <div class="text-xs text-slate-500 mt-1">{{ reelInventory.consumedReels }} fully consumed</div>
           </div>
         </div>
@@ -1463,19 +1463,22 @@ onMounted(async () => {
           </div>
         </div>
 
-        <div class="pp-card p-4 overflow-x-auto">
-          <div class="flex flex-wrap items-center justify-between gap-2 mb-3 border-b pb-2">
-            <h3 class="font-semibold text-sm">Breakdown by GSM / BF / Deckle / Color</h3>
-            <div class="flex flex-wrap items-center gap-3">
-              <label class="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
-                <input v-model="showBreakdownZeroStock" type="checkbox" class="h-3.5 w-3.5" />
-                Show zero stock
-              </label>
-              <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs" @click="downloadAbstractPdf()">PDF Abstract</button>
-              <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs" @click="downloadLowStockPdf()">PDF Low/Zero</button>
+        <section>
+          <div class="sticky top-0 z-20 bg-[#f0f4f8] py-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="font-semibold text-sm text-navy">Breakdown · GSM / BF / Deckle / Color</h3>
+              <div class="flex flex-wrap items-center gap-2">
+                <label class="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
+                  <input v-model="showBreakdownZeroStock" type="checkbox" class="h-3.5 w-3.5" />
+                  Zero stock
+                </label>
+                <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs" @click="downloadAbstractPdf()">PDF</button>
+                <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs" @click="downloadLowStockPdf()">Low PDF</button>
+              </div>
             </div>
           </div>
-          <table class="w-full text-sm min-w-[900px]">
+          <div class="pp-card overflow-x-auto">
+          <table class="w-full text-xs min-w-[720px]">
             <thead class="text-xs uppercase text-slate-500 bg-slate-50">
               <tr>
                 <th class="p-2" :class="breakdownSort.thClass('paper_type')" @click="breakdownSort.toggle('paper_type')">Type{{ breakdownSort.indicator('paper_type') }}</th>
@@ -1521,144 +1524,102 @@ onMounted(async () => {
             </tbody>
           </table>
         </div>
+        </section>
       </div>
 
-      <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
-      <div class="xl:col-span-2 pp-card p-6">
-        <div class="flex flex-col gap-2 border-b pb-3 mb-4 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <h2 class="font-semibold">Paper Reel Stock</h2>
-            <p class="text-xs text-slate-500">
-              1) Right se <b>Add Reel</b> · 2) Row pe <b>Select</b> tick · 3) <b>Full consume selected</b>
-              · Partial: <b>Remaining KG</b> likho → <b>Update</b>
-            </p>
-          </div>
-          <div class="flex flex-wrap gap-2">
+      <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
+      <section class="xl:col-span-2 pp-card p-3">
+        <div class="sticky top-0 z-30 -mx-3 -mt-3 mb-2 border-b border-slate-200 bg-white px-3 pb-2 pt-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="font-semibold text-navy">Paper Reel Stock</h2>
+            <span class="text-xs text-slate-500">
+              Active {{ selectableFilteredReels.length }} · Selected {{ selectedActiveReels.length }}
+            </span>
             <button
               type="button"
-              class="pp-btn pp-btn-primary !py-1.5 !px-3 text-xs"
-              title="Har reel number ke saath physical verification sheet (Found ✓ / Phys. KG)"
-              @click="downloadPhysicalVerificationPdf"
-            >
-              Physical verify PDF
-            </button>
-            <button
-              type="button"
-              class="pp-btn pp-btn-ghost !py-1.5 !px-3 text-xs"
-              title="Excel/CSV — har reel number + detail"
-              @click="downloadReelDetailCsv"
-            >
-              CSV Reel detail
-            </button>
-            <button
-              type="button"
-              class="pp-btn pp-btn-ghost !py-1.5 !px-3 text-xs"
-              title="PDF of filtered reel list (reel number wise)"
-              @click="downloadReelWisePdf"
-            >
-              PDF Reel-wise
-            </button>
-            <button
-              type="button"
-              class="pp-btn pp-btn-primary !py-1.5 !px-3 text-xs"
+              class="pp-btn pp-btn-primary ml-auto !py-1 !px-2 text-xs"
               :disabled="!selectedActiveReels.length"
               :class="{ 'opacity-50': !selectedActiveReels.length }"
               @click="fullConsumeSelectedAction"
             >
-              Full consume selected ({{ selectedActiveReels.length }})
+              Full consume ({{ selectedActiveReels.length }})
             </button>
-            <input
-              v-model="consumeRemarkDraft"
-              class="pp-input !py-1.5 !text-xs min-w-[12rem] max-w-xs"
-              placeholder="Consume on — party / order / job"
-              title="Full consume pe ye remark Consumed on column me dikhega"
-            />
-            <button
-              type="button"
-              class="pp-btn pp-btn-danger !py-1.5 !px-3 text-xs"
-              title="Saari reel stock soft-delete (purchase bills safe)"
-              @click="resetAllReelStockAction"
-            >
-              Reset all reel stock
-            </button>
-            <RouterLink to="/purchases" class="pp-btn pp-btn-ghost !py-1.5 !px-3 text-xs no-underline">
-              Add from Purchase
-            </RouterLink>
+            <a href="#add-reel" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs no-underline">Add Reel</a>
           </div>
+          <div class="mt-2 grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+            <div>
+              <label class="pp-label">Reel No</label>
+              <input
+                v-model="reelFilters.q"
+                list="reelNoSearchList"
+                type="search"
+                class="pp-input !py-1 text-xs"
+                placeholder="Search reel no…"
+                autocomplete="off"
+              />
+              <datalist id="reelNoSearchList">
+                <option v-for="no in reelFilterOptions.reel_no" :key="no" :value="no" />
+              </datalist>
+            </div>
+            <div>
+              <label class="pp-label">Type</label>
+              <select v-model="reelFilters.paper_type" class="pp-input !py-1 text-xs">
+                <option value="">All</option>
+                <option v-for="type in paperTypes" :key="type" :value="type">{{ type }}</option>
+              </select>
+            </div>
+            <div>
+              <label class="pp-label">GSM</label>
+              <select v-model="reelFilters.gsm" class="pp-input !py-1 text-xs">
+                <option value="">All</option>
+                <option v-for="gsm in reelFilterOptions.gsm" :key="gsm" :value="gsm">{{ gsm }}</option>
+              </select>
+            </div>
+            <div>
+              <label class="pp-label">BF</label>
+              <select v-model="reelFilters.bf" class="pp-input !py-1 text-xs">
+                <option value="">All</option>
+                <option v-for="bf in reelFilterOptions.bf" :key="bf" :value="bf">{{ bf }}</option>
+              </select>
+            </div>
+            <div>
+              <label class="pp-label">Deckle</label>
+              <select v-model="reelFilters.deckle" class="pp-input !py-1 text-xs">
+                <option value="">All</option>
+                <option v-for="deckle in reelFilterOptions.deckle" :key="deckle" :value="deckle">{{ deckle }}</option>
+              </select>
+            </div>
+            <div>
+              <label class="pp-label">Color</label>
+              <select v-model="reelFilters.color" class="pp-input !py-1 text-xs">
+                <option value="">All</option>
+                <option v-for="color in reelFilterOptions.color" :key="color" :value="color">{{ color }}</option>
+              </select>
+            </div>
+            <label class="inline-flex items-end gap-1.5 text-xs text-slate-600 cursor-pointer pb-1">
+              <input v-model="reelFilters.showConsumed" type="checkbox" class="h-3.5 w-3.5" />
+              Consumed
+            </label>
+          </div>
+          <details class="mt-1">
+            <summary class="cursor-pointer text-xs font-semibold text-slate-500">Files, remark, reset</summary>
+            <div class="flex flex-wrap items-center gap-2 pt-2">
+              <input
+                v-model="consumeRemarkDraft"
+                class="pp-input !py-1 !text-xs min-w-[10rem] flex-1"
+                placeholder="Consume on — party / order / job"
+              />
+              <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs" @click="downloadPhysicalVerificationPdf">Verify PDF</button>
+              <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs" @click="downloadReelDetailCsv">CSV</button>
+              <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs" @click="downloadReelWisePdf">PDF</button>
+              <RouterLink to="/purchases" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs no-underline">Purchase se</RouterLink>
+              <button type="button" class="pp-btn pp-btn-danger !py-1 !px-2 text-xs" @click="resetAllReelStockAction">Reset stock</button>
+            </div>
+          </details>
+          <p v-if="!selectableFilteredReels.length" class="mt-2 text-xs text-amber-800">
+            Active reel nahi. Pehle Add Reel se stock daalo.
+          </p>
         </div>
-        <div
-          class="mb-4 rounded-lg border px-3 py-2 text-sm"
-          :class="selectableFilteredReels.length
-            ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-            : 'border-amber-200 bg-amber-50 text-amber-900'"
-        >
-          <span v-if="selectableFilteredReels.length">
-            Active reels: <b>{{ selectableFilteredReels.length }}</b>
-            — <b>Reel No</b> se search karke pehli column <b>Select</b> tick, Full consume, ya Remaining KG → Update.
-            Selected: <b>{{ selectedActiveReels.length }}</b>
-          </span>
-          <span v-else>
-            Abhi <b>0 active reels</b> — isliye checkbox / consume band hai.
-            Pehle right side <b>Add Reel (stock)</b> se reel add karo, phir list mein Select dikhega.
-          </span>
-        </div>
-        <div class="grid grid-cols-2 md:grid-cols-7 gap-3 mb-4">
-        <div class="col-span-2 md:col-span-1">
-          <label class="pp-label">Reel No</label>
-          <input
-            v-model="reelFilters.q"
-            list="reelNoSearchList"
-            type="search"
-            class="pp-input"
-            placeholder="Search reel no…"
-            autocomplete="off"
-          />
-          <datalist id="reelNoSearchList">
-            <option v-for="no in reelFilterOptions.reel_no" :key="no" :value="no" />
-          </datalist>
-        </div>
-        <div>
-          <label class="pp-label">Paper Type</label>
-          <select v-model="reelFilters.paper_type" class="pp-input">
-            <option value="">All Type</option>
-            <option v-for="type in paperTypes" :key="type" :value="type">{{ type }}</option>
-          </select>
-        </div>
-        <div>
-          <label class="pp-label">GSM</label>
-          <select v-model="reelFilters.gsm" class="pp-input">
-            <option value="">All GSM</option>
-            <option v-for="gsm in reelFilterOptions.gsm" :key="gsm" :value="gsm">{{ gsm }}</option>
-          </select>
-        </div>
-        <div>
-          <label class="pp-label">BF</label>
-          <select v-model="reelFilters.bf" class="pp-input">
-            <option value="">All BF</option>
-            <option v-for="bf in reelFilterOptions.bf" :key="bf" :value="bf">{{ bf }}</option>
-          </select>
-        </div>
-        <div>
-          <label class="pp-label">Deckle</label>
-          <select v-model="reelFilters.deckle" class="pp-input">
-            <option value="">All Deckle</option>
-            <option v-for="deckle in reelFilterOptions.deckle" :key="deckle" :value="deckle">{{ deckle }}</option>
-          </select>
-        </div>
-        <div>
-          <label class="pp-label">Color</label>
-          <select v-model="reelFilters.color" class="pp-input">
-            <option value="">All Color</option>
-            <option v-for="color in reelFilterOptions.color" :key="color" :value="color">{{ color }}</option>
-          </select>
-        </div>
-        <div class="flex items-end">
-          <label class="inline-flex items-center gap-2 text-sm cursor-pointer pb-2">
-            <input v-model="reelFilters.showConsumed" type="checkbox" class="h-4 w-4" />
-            <span>Show consumed reels</span>
-          </label>
-        </div>
-      </div>
       <div class="overflow-x-auto">
         <table class="w-full text-sm min-w-[1280px]">
           <thead class="text-xs uppercase text-slate-500 bg-slate-50">
@@ -1840,7 +1801,7 @@ onMounted(async () => {
           </tbody>
         </table>
       </div>
-      </div>
+      </section>
 
       <div class="space-y-6">
         <div class="pp-card p-6 space-y-3">
@@ -1888,8 +1849,8 @@ onMounted(async () => {
           </div>
         </div>
 
-        <div class="pp-card p-6 space-y-3">
-          <h2 class="font-semibold border-b pb-2">Add Reel (stock)</h2>
+        <div id="add-reel" class="pp-card p-4 sm:p-6 space-y-3">
+          <h2 class="sticky top-0 z-30 -mx-4 sm:-mx-6 -mt-4 sm:-mt-6 mb-1 border-b border-slate-200 bg-white px-4 sm:px-6 py-2 font-semibold">Add Reel</h2>
           <p class="text-xs text-slate-500">
             Upar mill/GSM/BF/color/deckle set karo → No. of reels → neeche har reel ka number + Opening KG.
           </p>
