@@ -635,7 +635,7 @@ export function buildPartyLedger(
     }
   }
   const warnUnvouchered = (label: string, billNo: string, paid: number) => {
-    warnings.push(`${label} ${billNo}: ₹${paid.toLocaleString('en-IN')} paid on the bill, but no payment voucher. Use Repair Payments.`)
+    warnings.push(`${label} ${billNo}: ₹${paid.toLocaleString('en-IN')} bill par paid hai, lekin voucher nahi. Repair Payments se banao. Yeh paisa credit mat samjho.`)
   }
 
   if (filters.mode === 'customer' || filters.mode === 'both') {

@@ -16,6 +16,7 @@ import {
   isB2clInvoice,
   periodMonthBounds,
   reviewGstr1Json,
+  gstrBillHistoryLabel,
   toGstrUqc,
 } from '@/services/gstrExport'
 import type { Invoice } from '@/types/models'
@@ -521,5 +522,86 @@ describe('reviewGstr1Json', () => {
     expect(review.included).toBe(0)
     expect(review.blocked[0].billNo).toBe('INV-0004')
     expect(review.blocked[0].reason).toContain('48191')
+  })
+})
+
+describe('gstrBillHistoryLabel', () => {
+  function bill(over: Partial<Invoice> & Pick<Invoice, 'id'>): Invoice {
+    return makeInvoice({
+      bill_no: 'INV-1',
+      party_snapshot: { gst: '05AAWCS6317D1Z6', is_consumer: false, state: '05' },
+      gst_type: 'intra',
+      grand_total: 105,
+      sub: 100,
+      total_tax: 5,
+      items: [{ item_id: null, name: 'Box', hsn: '4819', qty: 1, unit: 'NOS', rate: 100, gst: 5 }],
+      ...over,
+    })
+  }
+
+  it('labels B2B, B2CL, B2CS, notes, challan, and blocks a bad bill', () => {
+    expect(gstrBillHistoryLabel(bill({ id: 'b2b' }))).toMatchObject({
+      section: 'B2B',
+      inJson: true,
+      text: 'B2B · JSON mein jayegi',
+    })
+    expect(gstrBillHistoryLabel(bill({
+      id: 'bos',
+      doc_type: 'BILL_OF_SUPPLY',
+    })).section).toBe('B2B')
+
+    const b2cl = gstrBillHistoryLabel(bill({
+      id: 'b2cl',
+      bill_no: 'INV-L',
+      party_snapshot: { is_consumer: true, state: '09' },
+      gst_type: 'inter',
+      grand_total: 118000,
+      items: [{ item_id: null, name: 'Box', hsn: '48191010', qty: 1, unit: 'NOS', rate: 100000, gst: 18 }],
+    }))
+    expect(b2cl.section).toBe('B2CL')
+    expect(b2cl.inJson).toBe(true)
+
+    const b2cs = gstrBillHistoryLabel(bill({
+      id: 'b2cs',
+      party_snapshot: { is_consumer: true, state: '05' },
+    }))
+    expect(b2cs.section).toBe('B2CS')
+    expect(b2cs.inJson).toBe(true)
+
+    expect(gstrBillHistoryLabel(bill({ id: 'cn', doc_type: 'CREDIT_NOTE' }))).toMatchObject({
+      section: 'Note',
+      noteKind: 'CDNR',
+      inJson: true,
+    })
+    expect(gstrBillHistoryLabel(bill({
+      id: 'cdnur',
+      doc_type: 'DEBIT_NOTE',
+      party_snapshot: { is_consumer: true, state: '09' },
+      gst_type: 'inter',
+      grand_total: 118000,
+      items: [{ item_id: null, name: 'Box', hsn: '48191010', qty: 1, unit: 'NOS', rate: 100000, gst: 18 }],
+    })).noteKind).toBe('CDNUR')
+    expect(gstrBillHistoryLabel(bill({
+      id: 'small-cn',
+      doc_type: 'CREDIT_NOTE',
+      party_snapshot: { is_consumer: true, state: '05' },
+    })).noteKind).toBe('B2CS')
+
+    const challan = gstrBillHistoryLabel(bill({ id: 'dc', doc_type: 'DELIVERY_CHALLAN' }))
+    expect(challan.section).toBe('Challan')
+    expect(challan.inJson).toBe(false)
+    expect(challan.text).toContain('JSON mein nahi')
+
+    const cancelled = gstrBillHistoryLabel(bill({ id: 'cx', cancelled_at: '2026-06-01' }))
+    expect(cancelled.section).toBe('B2B')
+    expect(cancelled.inJson).toBe(false)
+    expect(cancelled.reason).toContain('Cancelled')
+
+    const bad = gstrBillHistoryLabel(bill({
+      id: 'bad',
+      items: [{ item_id: null, name: 'Box', hsn: '48191', qty: 1, unit: 'NOS', rate: 100, gst: 5 }],
+    }))
+    expect(bad.inJson).toBe(false)
+    expect(bad.reason).toContain('48191')
   })
 })

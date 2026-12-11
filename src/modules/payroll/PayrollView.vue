@@ -38,6 +38,7 @@ import {
   sortAdvanceItems,
   staffSalaryForPeriod,
   staffDutyHours,
+  lineDutyHours,
   sortStaffAdvances,
   sumDaySalaryExpense,
   sundayDayKeys,
@@ -470,7 +471,7 @@ async function applyStaffDayPreset(preset: 'full' | 'absent' | 'holiday' | 'sund
     if (!confirm(`${dayActionStaffName.value} — din ${Number(day)} clear karein?`)) return
     delete hours[day]
   } else {
-    const dayLen = staffDutyHours(staff)
+    const dayLen = monthDutyHours(staff)
     const labels: Record<string, string> = {
       full: `PRESENT (${dayLen} hr)`,
       absent: 'ABSENT',
@@ -498,6 +499,11 @@ function openPartialFromActionMenu() {
 
 function lineFor(staffId: string) {
   return currentRun.value?.lines.find((l) => l.staff_id === staffId)
+}
+
+function monthDutyHours(staff: Staff | null | undefined): 8 | 12 {
+  if (!staff) return lineDutyHours(null, null)
+  return lineDutyHours(lineFor(staff.id), staff)
 }
 
 function dayFor(staffId: string, day: string): DayAttendance | undefined {
@@ -980,7 +986,7 @@ onMounted(async () => {
       >
         <div class="text-xs leading-relaxed" :class="canEditAttendance ? 'text-amber-900' : 'text-slate-600'">
           <template v-if="currentRun?.status === 'paid'">
-            <strong>Locked</strong> — month paid, attendance change nahi hogi.
+            <strong>Paid month locked</strong> — month paid, attendance change nahi hogi.
           </template>
           <template v-else-if="canEditAttendance">
             <strong>Edit mode ON</strong> — upar alag feed: Monthly salary + Daily wage. Neeche purana grid view (dekhne ke liye).
@@ -1160,6 +1166,7 @@ onMounted(async () => {
               <td class="sticky left-0 z-10 bg-white border border-slate-200 px-2 py-2 font-semibold text-navy max-w-[140px]">
                 <div class="flex items-center gap-1 min-w-0">
                   <span class="truncate">{{ s.name }}</span>
+                  <span class="shrink-0 text-[10px] font-bold text-slate-500" :title="`Is mahine ki duty ${monthDutyHours(s)} ghante`">{{ monthDutyHours(s) }}h</span>
                   <button
                     type="button"
                     class="shrink-0 text-[10px] px-1 py-0.5 rounded bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
@@ -1183,10 +1190,10 @@ onMounted(async () => {
                   v-if="canEditAttendance && isStaffEmployedOnDay(s, selYear, selMonth, d)"
                   type="button"
                   class="min-w-8 h-8 px-0.5 rounded text-[9px] font-bold flex items-center justify-center"
-                  :class="dayCellClass(dayFor(s.id, d), staffDutyHours(s))"
+                  :class="dayCellClass(dayFor(s.id, d), monthDutyHours(s))"
                   @click="openDayActionMenu(s.id, d)"
                 >
-                  {{ dayCellLabel(dayFor(s.id, d), staffDutyHours(s)) }}
+                  {{ dayCellLabel(dayFor(s.id, d), monthDutyHours(s)) }}
                 </button>
                 <span
                   v-else-if="!isStaffEmployedOnDay(s, selYear, selMonth, d)"
@@ -1198,9 +1205,9 @@ onMounted(async () => {
                 <span
                   v-else
                   class="min-w-8 h-8 px-0.5 rounded text-[9px] font-bold flex items-center justify-center"
-                  :class="dayCellClass(dayFor(s.id, d), staffDutyHours(s))"
+                  :class="dayCellClass(dayFor(s.id, d), monthDutyHours(s))"
                 >
-                  {{ dayCellLabel(dayFor(s.id, d), staffDutyHours(s)) }}
+                  {{ dayCellLabel(dayFor(s.id, d), monthDutyHours(s)) }}
                 </span>
               </td>
             </tr>
@@ -1898,7 +1905,7 @@ onMounted(async () => {
         </template>
         <template v-else>
           <button type="button" class="pp-btn pp-btn-primary w-full justify-center" @click="applyStaffDayPreset('full')">
-            ✓ Present — {{ staffDutyHours(periodStaff.find((s) => s.id === dayActionStaffId) || null) }} hr duty
+            ✓ Present — {{ monthDutyHours(periodStaff.find((s) => s.id === dayActionStaffId) || null) }} hr duty
           </button>
           <button type="button" class="pp-btn pp-btn-ghost w-full justify-center border-rose-200 text-rose-700" @click="applyStaffDayPreset('absent')">
             ✗ Absent

@@ -1339,6 +1339,11 @@ const payPrimaryOutstanding = computed(() => {
   return Math.round(Math.max(0, pur.grand_total - (pur.amt_paid || 0)) * 100) / 100
 })
 
+const payAdvanceSlice = computed(() => {
+  if (!payApplyAdvance.value || payAmount.value <= 0 || payOpenAdvance.value <= 0.01) return 0
+  return Math.min(payAmount.value, payOpenAdvance.value)
+})
+
 const payPreview = computed(() => {
   const pur = payPurchase.value
   if (!pur || payAmount.value <= 0) {
@@ -2734,13 +2739,6 @@ onMounted(async () => {
             <span class="block mt-0.5">FIFO se vendor advance use hoga; baaki amount bank payment banega.</span>
           </span>
         </label>
-        <div v-if="payPreview.allocations.length || payPreview.excess > 0.01" class="rounded-lg border border-slate-200 bg-white p-3 space-y-1">
-          <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">Preview</p>
-          <p v-for="row in payPreview.allocations" :key="row.id" class="text-xs text-slate-700">
-            {{ row.billNo }} → ₹{{ n2(row.amount) }}
-          </p>
-          <p v-if="payPreview.excess > 0.01" class="text-xs text-amber-800">Excess ₹{{ n2(payPreview.excess) }}</p>
-        </div>
         <div v-if="payPreview.excess > 0.01 && !payWriteOff">
           <label class="pp-label">Excess amount</label>
           <select v-model="payExcessAction" class="pp-input">
@@ -2769,6 +2767,19 @@ onMounted(async () => {
         <div>
           <label class="pp-label">Transaction Reference / Note</label>
           <input v-model="payNote" class="pp-input" placeholder="UTR, Cheque No, Bank Ref..." />
+        </div>
+        <div v-if="payAmount > 0" class="rounded-lg border border-navy/20 bg-sky-50 p-3 space-y-1">
+          <p class="text-[11px] font-bold uppercase tracking-wide text-navy">Save se pehle yeh lagega</p>
+          <p v-if="payAdvanceSlice > 0.01" class="text-xs text-slate-800">
+            {{ payPurchase?.bill_no }} → ₹{{ n2(payAdvanceSlice) }} (advance)
+          </p>
+          <p v-for="row in payPreview.allocations" :key="row.id" class="text-xs text-slate-800">
+            {{ row.billNo }} → ₹{{ n2(row.amount) }}
+          </p>
+          <p v-if="!payPreview.allocations.length && payAdvanceSlice <= 0.01" class="text-xs text-slate-700">
+            abhi kisi bill par nahi lagega
+          </p>
+          <p v-if="payPreview.excess > 0.01" class="text-xs text-amber-800">Excess ₹{{ n2(payPreview.excess) }}</p>
         </div>
         <div class="flex gap-2 justify-end border-t pt-4">
           <button @click="showPaymentModal = false" class="pp-btn pp-btn-ghost">Cancel</button>

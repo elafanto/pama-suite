@@ -212,3 +212,92 @@ export function shrinkReceiptForCancelledBill(voucher: Voucher, billId: string):
   if (ownRef) return { action: 'delete' }
   return { action: 'none' }
 }
+
+function payVoucherMoney(voucher: Voucher): number {
+  const isPayment = voucher.type === 'PAYMENT'
+  let money = 0
+  for (const entry of voucher.entries || []) {
+    const name = entry.accountName || ''
+    if (!/bank|cash/i.test(name)) continue
+    money += isPayment ? (entry.credit || 0) : (entry.debit || 0)
+  }
+  return round2(money)
+}
+
+function inr(n: number): string {
+  return round2(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
+const EXCESS_ADVANCE_NOTE = /Excess ₹[\d,.]+\s*→\s*(customer|vendor) advance/i
+
+export interface BillCancelMoneyRow {
+  id: string
+  voucherNo: string
+  amount: number
+  action: 'delete' | 'update' | 'none'
+  line: string
+}
+
+export interface BillCancelMoney {
+  /** Receipts that will still reverse money (not ones already off this bill). */
+  receiptCount: number
+  reverseRupees: number
+  rows: BillCancelMoneyRow[]
+  /** Covering receipt said the extra amount sits on a separate advance. */
+  advanceStays: boolean
+  summary: string
+}
+
+/**
+ * Hindi preview before cancel: which receipts reverse, how much, and whether
+ * a separate customer/vendor advance stays untouched.
+ */
+export function describeBillCancelMoney(billId: string, vouchers: Voucher[]): BillCancelMoney {
+  const covering = findCoveringPayVouchers(billId, vouchers)
+  const rows: BillCancelMoneyRow[] = []
+  let reverseRupees = 0
+  let advanceStays = false
+
+  for (const voucher of covering) {
+    const narration = voucher.narration || ''
+    if (EXCESS_ADVANCE_NOTE.test(narration)) advanceStays = true
+    const plan = shrinkReceiptForCancelledBill(voucher, billId)
+    const mine = parseAllocTag(narration).find((part) => part.id === billId)
+    const amount = mine ? mine.amount : (plan.action === 'delete' ? payVoucherMoney(voucher) : 0)
+    const voucherNo = voucher.voucher_no || voucher.id.slice(0, 8)
+    let line: string
+    if (plan.action === 'delete') {
+      reverseRupees = round2(reverseRupees + amount)
+      line = `${voucherNo}: ₹${inr(amount)} — poori receipt reverse`
+    } else if (plan.action === 'update') {
+      reverseRupees = round2(reverseRupees + amount)
+      line = `${voucherNo}: ₹${inr(amount)} — is bill se reverse, baaki bills ki receipt rahegi`
+    } else {
+      line = `${voucherNo}: pehle se is bill se hata hua hai`
+    }
+    rows.push({ id: voucher.id, voucherNo, amount, action: plan.action, line })
+  }
+
+  const receiptCount = rows.filter((row) => row.action !== 'none').length
+  const bits: string[] = []
+  if (!covering.length) {
+    bits.push('Is bill par koi receipt nahi. Sirf bill cancel hogi.')
+  } else if (!receiptCount) {
+    bits.push('Is bill ki receipt pehle se hat chuki hai. Sirf bill cancel hogi.')
+    bits.push(...rows.map((row) => row.line))
+  } else {
+    bits.push(`${receiptCount} receipt, ₹${inr(reverseRupees)} reverse hoga.`)
+    bits.push(...rows.map((row) => row.line))
+  }
+  if (advanceStays) {
+    bits.push('Alag advance is receipt se nahi katega. Advance khata pe rahega.')
+  }
+
+  return {
+    receiptCount,
+    reverseRupees,
+    rows,
+    advanceStays,
+    summary: bits.join('\n'),
+  }
+}

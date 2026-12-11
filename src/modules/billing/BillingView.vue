@@ -48,6 +48,8 @@ import {
 import { listItemStockMovements } from '@/services/inventoryLedger'
 import { computeStock, findStockRowForLine } from '@/services/stock'
 import { billUpdatesStock } from '@/services/billStock'
+import { describeBillCancelMoney } from '@/services/paymentReversal'
+import { gstrBillHistoryLabel } from '@/services/gstrExport'
 import { periodLabelYm, salesMonthLockMessage, salesPeriodFromDate } from '@/services/salesMonthLock'
 import { isInvoiceActive, isInvoiceCancelled } from '@/services/invoiceStatus'
 import { normalizePartyName } from '@/services/partyPaymentAllocation'
@@ -1020,7 +1022,11 @@ async function bulkCancelHistory() {
       + locked.slice(0, 5).map((b) => `${b.bill_no} (${salesPeriodFromDate(b.date)})`).join('\n'),
     )
   }
-  if (!confirm(`Cancel ${targets.length} selected bill(s)?\n\nLedger/stock reverse; history me Cancelled dikhenge; GSTR Table 13 me count.`)) return
+  if (!confirm(
+    `Cancel ${targets.length} selected bill(s)?\n\n`
+    + `${bulkCancelMoneyText(targets)}\n\n`
+    + 'History me Cancelled dikhenge; GSTR Table 13 me count.',
+  )) return
   try {
     for (const inv of targets) {
       await invoiceStore.cancel(inv.id)
@@ -1030,6 +1036,31 @@ async function bulkCancelHistory() {
   } catch (err: any) {
     alert(err?.message || String(err))
   }
+}
+
+function bulkCancelMoneyText(targets: Invoice[]): string {
+  const seen = new Set<string>()
+  let reverseRupees = 0
+  let advanceStays = false
+  const bits: string[] = []
+  for (const inv of targets) {
+    const money = describeBillCancelMoney(inv.id, accountingStore.vouchers)
+    reverseRupees = Math.round((reverseRupees + money.reverseRupees) * 100) / 100
+    if (money.advanceStays) advanceStays = true
+    for (const row of money.rows) {
+      if (row.action !== 'none') seen.add(row.id)
+    }
+    if (money.receiptCount) {
+      bits.push(`${inv.bill_no}: ₹${money.reverseRupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`)
+    }
+  }
+  const head = seen.size
+    ? `${seen.size} receipt, ₹${reverseRupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} reverse hoga.`
+    : 'In bills par koi receipt nahi. Sirf bills cancel hongi.'
+  const shown = bits.slice(0, 8)
+  const more = bits.length > 8 ? [`aur ${bits.length - 8} bill`] : []
+  const advance = advanceStays ? ['Alag advance receipt se nahi katega. Advance khata pe rahega.'] : []
+  return [head, ...shown, ...more, ...advance].join('\n')
 }
 
 async function cancelInvoice(inv: Invoice) {
@@ -1042,7 +1073,8 @@ async function cancelInvoice(inv: Invoice) {
     + `• History me Cancelled badge ke saath dikhega\n`
     + `• Print/PDF pe CANCELLED watermark\n`
     + `• Ledger + stock reverse\n`
-    + `• Bill number reserved (GSTR Table 13 cancelled)`,
+    + `• Bill number reserved (GSTR Table 13 cancelled)\n\n`
+    + describeBillCancelMoney(inv.id, accountingStore.vouchers).summary,
   )) return
   try {
     await invoiceStore.cancel(inv.id)
@@ -1533,6 +1565,11 @@ const payPrimaryOutstanding = computed(() => {
   const inv = payInvoice.value
   if (!inv) return 0
   return Math.round(Math.max(0, inv.grand_total - (inv.amt_paid || 0)) * 100) / 100
+})
+
+const payAdvanceSlice = computed(() => {
+  if (!payApplyAdvance.value || payAmount.value <= 0 || payOpenAdvance.value <= 0.01) return 0
+  return Math.min(payAmount.value, payOpenAdvance.value)
 })
 
 const payPreview = computed(() => {
@@ -2477,12 +2514,13 @@ onMounted(async () => {
               <th class="px-4 py-2.5" :class="salesSort.thClass('amt_paid', 'right')" @click="salesSort.toggle('amt_paid', 'desc')">Paid{{ salesSort.indicator('amt_paid') }}</th>
               <th class="px-4 py-2.5" :class="salesSort.thClass('outstanding', 'right')" @click="salesSort.toggle('outstanding', 'desc')">Outstanding{{ salesSort.indicator('outstanding') }}</th>
               <th class="px-4 py-2.5" :class="salesSort.thClass('pay_status', 'center')" @click="salesSort.toggle('pay_status')">Status{{ salesSort.indicator('pay_status') }}</th>
+              <th class="px-3 py-2.5">GST JSON</th>
               <th class="text-right px-4 py-2.5">Actions</th>
             </tr>
           </thead>
           <tbody>
             <tr v-if="filteredInvoices.length === 0">
-              <td colspan="9" class="text-center text-slate-400 py-10">
+              <td colspan="10" class="text-center text-slate-400 py-10">
                 <div class="text-4xl mb-2">🧾</div>No invoices found.
               </td>
             </tr>
@@ -2552,6 +2590,11 @@ onMounted(async () => {
                 >
                   {{ inv.pay_status }}
                   <span v-if="inv.ledger_pending" class="block text-[10px] text-rose-700">Ledger pending</span>
+                </span>
+              </td>
+              <td class="px-3 py-2.5 text-[11px] leading-snug max-w-[9.5rem]" :title="gstrBillHistoryLabel(inv).reason || gstrBillHistoryLabel(inv).text">
+                <span :class="gstrBillHistoryLabel(inv).inJson ? 'font-semibold text-emerald-700' : 'font-semibold text-rose-700'">
+                  {{ gstrBillHistoryLabel(inv).text }}
                 </span>
               </td>
               <td class="px-4 py-2.5 text-right whitespace-nowrap">
@@ -2806,14 +2849,6 @@ onMounted(async () => {
               <span class="block mt-0.5">FIFO se advance use hoga; baaki amount bank/cash receipt banega.</span>
             </span>
           </label>
-          <div v-if="payPreview.allocations.length || payPreview.excess > 0.01" class="rounded-lg border border-slate-200 bg-white p-3 space-y-1">
-            <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">Preview</p>
-            <p v-for="row in payPreview.allocations" :key="row.id" class="text-xs text-slate-700">
-              {{ row.billNo }} → ₹{{ n2(row.amount) }}
-            </p>
-            <p v-if="payPreview.excess > 0.01" class="text-xs text-amber-800">Excess ₹{{ n2(payPreview.excess) }}</p>
-            <p v-if="payPreview.shortfall > 0.01 && !payWriteOff" class="text-xs text-slate-500">This bill shortfall ₹{{ n2(payPreview.shortfall) }} (bill partial rahega)</p>
-          </div>
           <div v-if="payPreview.excess > 0.01 && !payWriteOff">
             <label class="pp-label">Excess amount</label>
             <select v-model="payExcessAction" class="pp-input">
@@ -2843,6 +2878,20 @@ onMounted(async () => {
             <label class="pp-label">Note (optional)</label>
             <input v-model="payNote" class="pp-input" placeholder="UTR / cheque / remark" />
           </div>
+        </div>
+        <div v-if="payAmount > 0" class="rounded-lg border border-navy/20 bg-sky-50 p-3 space-y-1">
+          <p class="text-[11px] font-bold uppercase tracking-wide text-navy">Save se pehle yeh lagega</p>
+          <p v-if="payAdvanceSlice > 0.01" class="text-xs text-slate-800">
+            {{ payInvoice?.bill_no }} → ₹{{ n2(payAdvanceSlice) }} (advance)
+          </p>
+          <p v-for="row in payPreview.allocations" :key="row.id" class="text-xs text-slate-800">
+            {{ row.billNo }} → ₹{{ n2(row.amount) }}
+          </p>
+          <p v-if="!payPreview.allocations.length && payAdvanceSlice <= 0.01" class="text-xs text-slate-700">
+            abhi kisi bill par nahi lagega
+          </p>
+          <p v-if="payPreview.excess > 0.01" class="text-xs text-amber-800">Excess ₹{{ n2(payPreview.excess) }}</p>
+          <p v-if="payPreview.shortfall > 0.01 && !payWriteOff" class="text-xs text-slate-500">This bill shortfall ₹{{ n2(payPreview.shortfall) }} (bill partial rahega)</p>
         </div>
         <div class="flex justify-end gap-2 pt-2 border-t border-slate-200">
           <button @click="showPaymentModal = false" class="pp-btn pp-btn-ghost">Cancel</button>

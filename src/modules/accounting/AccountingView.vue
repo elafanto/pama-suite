@@ -451,6 +451,16 @@ const partyLedgerResult = computed(() => buildPartyLedger(invoiceStore.list, pur
   maxOutstanding: amountFilter(partyLedgerMaxOutstanding.value),
 }, accountingStore.vouchers, partyAdvanceStore.list))
 
+const partyLedgerWarningsShown = computed(() => {
+  const all = partyLedgerResult.value.warnings
+  return all.length <= 12 ? all : all.slice(0, 12)
+})
+
+const partyLedgerWarningsMore = computed(() => {
+  const n = partyLedgerResult.value.warnings.length
+  return n <= 12 ? 0 : n - 12
+})
+
 function exportPartyLedgerCsv() {
   const headers = ['Date', 'Ref No', 'Mode', 'Party', 'Type', 'Narration', 'Debit', 'Credit', 'Balance', 'Outstanding then', 'Status']
   const rows = partyLedgerResult.value.rows.map((row) => [
@@ -897,6 +907,11 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
     </div>
 
     <div v-else-if="activeTab === 'partyLedger'" id="party-ledger-print" class="space-y-6">
+      <div v-if="partyLedgerResult.warnings.length" class="rounded border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 space-y-1">
+        <p class="font-bold">Voucher nahi hai — yeh paisa credit mat samjho</p>
+        <p v-for="warning in partyLedgerWarningsShown" :key="warning">{{ warning }}</p>
+        <p v-if="partyLedgerWarningsMore" class="font-semibold">aur {{ partyLedgerWarningsMore }}</p>
+      </div>
       <div class="pp-card p-6 space-y-4 print:hidden">
         <div class="flex flex-col gap-2 border-b pb-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -914,11 +929,6 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
               Print
             </button>
           </div>
-        </div>
-
-        <div v-if="partyLedgerResult.warnings.length" class="rounded border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 space-y-1">
-          <p class="font-bold">Paid on bill, voucher missing — yeh credit nahi hai</p>
-          <p v-for="warning in partyLedgerResult.warnings.slice(0, 8)" :key="warning">{{ warning }}</p>
         </div>
 
         <div class="grid grid-cols-1 gap-3 md:grid-cols-4">

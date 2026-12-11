@@ -6,6 +6,7 @@ import {
   relatedInvoicePaymentIds,
   relatedPurchasePaymentIds,
   shrinkReceiptForCancelledBill,
+  describeBillCancelMoney,
 } from '@/services/paymentReversal'
 import type { Invoice, Purchase, Voucher } from '@/types/models'
 
@@ -140,5 +141,57 @@ describe('paymentReversal', () => {
       entries: shrunk.entries,
     })
     expect(shrinkReceiptForCancelledBill(kept, 'i2').action).toBe('none')
+  })
+
+  it('describes cancel money: none, full reverse, remaining receipt, and leftover advance', () => {
+    expect(describeBillCancelMoney('i1', []).summary).toContain('koi receipt nahi')
+    expect(describeBillCancelMoney('i1', []).reverseRupees).toBe(0)
+
+    const own = voucher({
+      id: 'v-own',
+      voucher_no: 'R-9',
+      ref_id: 'i9_PAY',
+      narration: 'Receipt',
+      entries: [
+        { accountId: 'b', accountName: 'Bank Account', debit: 500, credit: 0 },
+        { accountId: 'd', accountName: 'Sundry Debtors', debit: 0, credit: 500 },
+      ],
+    })
+    const full = describeBillCancelMoney('i9', [own])
+    expect(full.receiptCount).toBe(1)
+    expect(full.reverseRupees).toBe(500)
+    expect(full.summary).toContain('poori receipt reverse')
+    expect(full.advanceStays).toBe(false)
+
+    const lump = voucher({
+      id: 'v-lump',
+      voucher_no: 'R-2',
+      ref_id: 'i1_PAY',
+      narration: 'Excess ₹20.00 → customer advance | [ALLOC:i1=100.00|INV-1;i2=50.00|INV-2]',
+      entries: [
+        { accountId: 'b', accountName: 'Cash in Hand', debit: 150, credit: 0 },
+        { accountId: 'd', accountName: 'Sundry Debtors', debit: 0, credit: 150 },
+      ],
+    })
+    const part = describeBillCancelMoney('i2', [lump])
+    expect(part.rows[0].action).toBe('update')
+    expect(part.reverseRupees).toBe(50)
+    expect(part.summary).toContain('baaki bills ki receipt rahegi')
+    expect(part.advanceStays).toBe(true)
+    expect(part.summary).toContain('Advance khata pe rahega')
+
+    const already = voucher({
+      id: 'v-kept',
+      voucher_no: 'R-2',
+      ref_id: 'i2_PAY',
+      narration: '[ALLOC:i1=100.00|INV-1]',
+      entries: [
+        { accountId: 'b', accountName: 'Bank Account', debit: 100, credit: 0 },
+        { accountId: 'd', accountName: 'Sundry Debtors', debit: 0, credit: 100 },
+      ],
+    })
+    const none = describeBillCancelMoney('i2', [already])
+    expect(none.receiptCount).toBe(0)
+    expect(none.summary).toContain('pehle se')
   })
 })

@@ -4,7 +4,7 @@ import { RouterView, RouterLink, useRoute } from 'vue-router'
 import { navGroups } from '@/router'
 import { useFirmStore } from '@/stores/firm'
 import { useAuthStore } from '@/stores/auth'
-import { runSync, startCloudRealtime, stopCloudRealtime, startAutoSync, stopAutoSync } from '@/services/sync'
+import { runSync, startCloudRealtime, stopCloudRealtime, startAutoSync, stopAutoSync, getSyncDiagnostics, type SyncDiagnostics } from '@/services/sync'
 import PwaInstallPrompt from '@/components/PwaInstallPrompt.vue'
 import { useBrowserBack } from '@/composables/useBrowserBack'
 import { hardRefreshApp } from '@/services/pwaRefresh'
@@ -18,6 +18,7 @@ const clock = ref('')
 const syncing = ref(false)
 const refreshingApp = ref(false)
 const syncMsg = ref('')
+const syncDiag = ref<SyncDiagnostics>(getSyncDiagnostics())
 const appBuildSha = __APP_BUILD_SHA__
 
 const cloudLabel = computed(() => {
@@ -51,6 +52,29 @@ function tick() {
     .map(x => String(x).padStart(2, '0')).join(':')
 }
 
+function refreshSyncLine() {
+  syncDiag.value = getSyncDiagnostics()
+}
+
+function fmtSyncClock(value: string): string {
+  if (!value) return 'abhi nahi'
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return value
+  return d.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+}
+
+const syncLineTime = computed(() => fmtSyncClock(syncDiag.value.lastSyncAt))
+const syncLineCounts = computed(() => {
+  const result = syncDiag.value.lastSyncResult || ''
+  const pushed = result.match(/\bpushed\s+(\d+)/i)
+  const full = result.match(/Full push:\s*(\d+)/i)
+  const pulled = result.match(/\bpulled\s+(\d+)/i)
+  return {
+    up: pushed?.[1] || full?.[1] || '0',
+    pull: pulled?.[1] || '0',
+  }
+})
+
 async function cloudSync() {
   syncing.value = true
   syncMsg.value = ''
@@ -58,6 +82,7 @@ async function cloudSync() {
     syncMsg.value = await runSync()
   } finally {
     syncing.value = false
+    refreshSyncLine()
   }
 }
 
@@ -85,8 +110,8 @@ watch(
     stopAutoSync()
     if (can) {
       cloudSync()
-      stopRealtime = startCloudRealtime((msg) => { syncMsg.value = msg })
-      startAutoSync((msg) => { syncMsg.value = msg })
+      stopRealtime = startCloudRealtime((msg) => { syncMsg.value = msg; refreshSyncLine() })
+      startAutoSync((msg) => { syncMsg.value = msg; refreshSyncLine() })
     } else {
       stopCloudRealtime()
     }
@@ -184,6 +209,23 @@ onUnmounted(() => {
         <span class="hidden sm:block text-sky-300 text-sm tabular-nums">{{ clock }}</span>
       </div>
     </header>
+    <p
+      v-if="auth.isConfigured"
+      class="bg-[#0b1f33] text-[11px] leading-snug text-sky-100 px-3 py-1 border-b border-white/10 flex flex-wrap gap-x-3 gap-y-0.5"
+    >
+      <span>Last sync: {{ syncLineTime }}</span>
+      <span>up {{ syncLineCounts.up }} · pull {{ syncLineCounts.pull }}</span>
+      <span
+        v-if="syncDiag.lastSyncWarning"
+        class="min-w-0 max-w-full truncate text-amber-200"
+        :title="syncDiag.lastSyncWarning"
+      >{{ syncDiag.lastSyncWarning }}</span>
+      <span
+        v-if="syncDiag.lastSyncError"
+        class="min-w-0 max-w-full truncate text-rose-200"
+        :title="syncDiag.lastSyncError"
+      >{{ syncDiag.lastSyncError }}</span>
+    </p>
 
     <div class="flex-1 flex min-h-0">
       <!-- Sidebar -->

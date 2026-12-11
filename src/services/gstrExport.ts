@@ -761,6 +761,74 @@ function portalValueGap(inv: Invoice): number | null {
   return gap > 1 ? gap : null
 }
 
+export interface GstrBillHistoryLabel {
+  section: 'B2B' | 'B2CL' | 'B2CS' | 'Note' | 'Challan'
+  /** CDNR / CDNUR / B2CS when the row is a credit or debit note. */
+  noteKind: '' | 'CDNR' | 'CDNUR' | 'B2CS'
+  inJson: boolean
+  /** Why it will not go into JSON. Empty when inJson is true. */
+  reason: string
+  text: string
+}
+
+function historyJsonText(head: string, inJson: boolean): string {
+  return `${head} · JSON mein ${inJson ? 'jayegi' : 'nahi'}`
+}
+
+/** Per-bill GSTR-1 section for Sales History. Does not rebuild the month JSON. */
+export function gstrBillHistoryLabel(inv: Invoice): GstrBillHistoryLabel {
+  if (isDeliveryChallan(inv)) {
+    const reason = 'Delivery challan JSON mein nahi jaati'
+    return { section: 'Challan', noteKind: '', inJson: false, reason, text: historyJsonText('Challan', false) }
+  }
+  if (!isTaxInvoice(inv) && !isCreditOrDebitNote(inv)) {
+    const reason = 'Is document JSON mein nahi jaata'
+    return { section: 'B2CS', noteKind: '', inJson: false, reason, text: historyJsonText('—', false) }
+  }
+
+  let section: GstrBillHistoryLabel['section'] = 'B2CS'
+  let noteKind: GstrBillHistoryLabel['noteKind'] = ''
+  if (isCreditOrDebitNote(inv)) {
+    section = 'Note'
+    if (isRegisteredBuyer(inv)) noteKind = 'CDNR'
+    else if (isUnregisteredB2clNote(inv)) noteKind = 'CDNUR'
+    else noteKind = 'B2CS'
+  } else if (isRegisteredBuyer(inv)) {
+    section = 'B2B'
+  } else if (isB2clInvoice(inv)) {
+    section = 'B2CL'
+  }
+  const head = noteKind ? `Note ${noteKind}` : section
+
+  if (!isInvoiceGstrReportable(inv)) {
+    const reason = inv.is_deleted ? 'Deleted — JSON mein nahi' : 'Cancelled — JSON mein nahi'
+    return { section, noteKind, inJson: false, reason, text: historyJsonText(head, false) }
+  }
+
+  const reasons: string[] = []
+  if (isRegisteredBuyer(inv)) {
+    const gstin = buyerGstin(inv)
+    if (!isGstinValid(gstin)) reasons.push(`GSTIN ${gstin || 'khali'} pattern galat hai`)
+    else if (!isGstinChecksumValid(gstin)) reasons.push(`GSTIN ${gstin} checksum galat hai`)
+  }
+  const date = toPortalDate(formatGstrInvoiceDate(inv.date))
+  if (!/^\d{2}-\d{2}-\d{4}$/.test(date)) reasons.push(`date galat hai (${inv.date || 'khali'})`)
+  if (!/^\d{2}$/.test(posCodeFromPlace(formatPlaceOfSupply(inv)))) reasons.push('place of supply galat hai')
+  const hsnReason = badHsnReason(inv)
+  if (hsnReason) reasons.push(hsnReason)
+  const gap = portalValueGap(inv)
+  if (gap != null) reasons.push(`bill value aur tax ka farq ₹${gap.toFixed(2)} hai (₹1 se zyada)`)
+
+  const inJson = reasons.length === 0
+  return {
+    section,
+    noteKind,
+    inJson,
+    reason: reasons.join('; '),
+    text: historyJsonText(head, inJson),
+  }
+}
+
 /** Block JSON when a bill would be dropped or its value rewritten. */
 export function reviewGstr1Json(invoices: Invoice[]): GstrJsonReview {
   const bills = invoices
