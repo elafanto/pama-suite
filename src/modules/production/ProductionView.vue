@@ -1475,8 +1475,8 @@ onMounted(async () => {
               <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs" @click="downloadLowStockPdf()">Low PDF</button>
             </div>
           </div>
-          <div class="reel-pane pp-card">
-          <table class="w-max min-w-full text-xs">
+          <div class="pp-card">
+          <table class="reel-stick w-full text-xs">
             <thead class="text-[10px] uppercase text-slate-500">
               <tr>
                 <th class="p-2" :class="breakdownSort.thClass('paper_type')" @click="breakdownSort.toggle('paper_type')">Type{{ breakdownSort.indicator('paper_type') }}</th>
@@ -1528,7 +1528,7 @@ onMounted(async () => {
       <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
       <section class="xl:col-span-2 min-w-0">
         <div class="pp-card">
-        <div class="sticky top-0 z-20 border-b border-slate-200 bg-white px-3 py-2">
+        <div class="border-b border-slate-200 bg-white px-3 py-2">
           <div class="flex flex-wrap items-center gap-2">
             <h2 class="font-semibold text-navy">Paper Reel Stock</h2>
             <span class="text-xs text-slate-500">
@@ -1621,11 +1621,11 @@ onMounted(async () => {
             Active reel nahi. Pehle Add Reel se stock daalo.
           </p>
         </div>
-        <div class="reel-pane">
-        <table class="reel-stock-table w-max min-w-full text-xs">
+        <div>
+        <table class="reel-stick reel-stock-table w-full text-xs">
           <thead class="text-[10px] uppercase text-slate-500">
             <tr>
-              <th class="pin-left text-center min-w-[2.5rem]">
+              <th class="text-center min-w-[2.5rem]">
                 <input
                   type="checkbox"
                   class="h-3.5 w-3.5"
@@ -1654,7 +1654,7 @@ onMounted(async () => {
           </thead>
           <tbody class="divide-y">
             <tr v-for="reel in filteredReels" :key="reel.id">
-              <td class="pin-left text-center bg-white">
+              <td class="text-center bg-white">
                 <input
                   v-if="reel.status === 'active' && reel.current_weight > 0"
                   type="checkbox"
@@ -2523,41 +2523,23 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.reel-pane {
-  overflow: auto;
-  max-height: calc(100dvh - 11rem);
-}
-.reel-pane table {
+.reel-stick {
   border-collapse: separate;
   border-spacing: 0;
 }
-.reel-pane thead th {
+.reel-stick thead th {
   position: sticky;
   top: 0;
   z-index: 2;
   background: #f8fafc;
   box-shadow: inset 0 -1px 0 #e2e8f0;
 }
-.reel-pane thead th.pin-left,
-.reel-pane td.pin-left {
-  position: sticky;
-  left: 0;
-}
-.reel-pane td.pin-left {
-  z-index: 1;
-  background: #fff;
-}
-.reel-pane thead th.pin-left {
-  z-index: 3;
-  background: #f8fafc;
-}
 .reel-stock-table th,
 .reel-stock-table td {
   padding: 0.2rem 0.35rem !important;
   vertical-align: middle;
 }
-.reel-stock-table th,
-.reel-stock-table td {
+.reel-stock-table th {
   white-space: nowrap;
 }
 </style>
