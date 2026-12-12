@@ -771,19 +771,25 @@ export interface GstrBillHistoryLabel {
   text: string
 }
 
-function historyJsonText(head: string, inJson: boolean): string {
-  return `${head} · JSON mein ${inJson ? 'jayegi' : 'nahi'}`
+function historyFaceText(
+  section: GstrBillHistoryLabel['section'],
+  noteKind: GstrBillHistoryLabel['noteKind'],
+): string {
+  if (section === 'Challan') return 'Challan'
+  if (section === 'Note') return noteKind === 'CDNR' ? 'B2B' : 'B2C'
+  if (section === 'B2B') return 'B2B'
+  return 'B2C'
 }
 
 /** Per-bill GSTR-1 section for Sales History. Does not rebuild the month JSON. */
 export function gstrBillHistoryLabel(inv: Invoice): GstrBillHistoryLabel {
   if (isDeliveryChallan(inv)) {
     const reason = 'Delivery challan JSON mein nahi jaati'
-    return { section: 'Challan', noteKind: '', inJson: false, reason, text: historyJsonText('Challan', false) }
+    return { section: 'Challan', noteKind: '', inJson: false, reason, text: historyFaceText('Challan', '') }
   }
   if (!isTaxInvoice(inv) && !isCreditOrDebitNote(inv)) {
     const reason = 'Is document JSON mein nahi jaata'
-    return { section: 'B2CS', noteKind: '', inJson: false, reason, text: historyJsonText('—', false) }
+    return { section: 'B2CS', noteKind: '', inJson: false, reason, text: historyFaceText('B2CS', '') }
   }
 
   let section: GstrBillHistoryLabel['section'] = 'B2CS'
@@ -798,11 +804,10 @@ export function gstrBillHistoryLabel(inv: Invoice): GstrBillHistoryLabel {
   } else if (isB2clInvoice(inv)) {
     section = 'B2CL'
   }
-  const head = noteKind ? `Note ${noteKind}` : section
 
   if (!isInvoiceGstrReportable(inv)) {
     const reason = inv.is_deleted ? 'Deleted — JSON mein nahi' : 'Cancelled — JSON mein nahi'
-    return { section, noteKind, inJson: false, reason, text: historyJsonText(head, false) }
+    return { section, noteKind, inJson: false, reason, text: historyFaceText(section, noteKind) }
   }
 
   const reasons: string[] = []
@@ -825,7 +830,7 @@ export function gstrBillHistoryLabel(inv: Invoice): GstrBillHistoryLabel {
     noteKind,
     inJson,
     reason: reasons.join('; '),
-    text: historyJsonText(head, inJson),
+    text: historyFaceText(section, noteKind),
   }
 }
 

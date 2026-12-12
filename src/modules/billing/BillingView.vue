@@ -165,6 +165,17 @@ const dangerModal = ref<{
   typedPhrase: string
 } | null>(null)
 const dangerMenuId = ref<string | null>(null)
+let historyMenuTimer = 0
+function openHistoryMenu(id: string) {
+  window.clearTimeout(historyMenuTimer)
+  dangerMenuId.value = id
+}
+function closeHistoryMenu() {
+  window.clearTimeout(historyMenuTimer)
+  historyMenuTimer = window.setTimeout(() => {
+    dangerMenuId.value = null
+  }, 220)
+}
 const gstHint = ref<Invoice | null>(null)
 const payMore = ref(false)
 const route = useRoute()
@@ -2611,15 +2622,15 @@ onMounted(async () => {
               {{ gstrBillHistoryLabel(inv).text }}
             </button>
           </div>
-          <div class="flex gap-1">
-            <button type="button" class="pp-btn pp-btn-primary !py-1 !px-2 text-xs" v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv)" @click="openPaymentModal(inv)">Paisa</button>
+          <div class="flex flex-wrap gap-1">
+            <button type="button" class="pp-btn pp-btn-primary !py-1 !px-2 text-xs" v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv)" @click="openPaymentModal(inv)">Payment</button>
             <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs" @click="downloadPDF(inv)">PDF</button>
             <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs" @click="copyInvoice(inv)">Copy</button>
-            <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs ml-auto" @click="dangerMenuId = dangerMenuId === inv.id ? null : inv.id">⋯</button>
+            <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs" @click="openPrintPreview(inv)">Preview</button>
+            <button v-if="isInvoiceActive(inv) && isEwayEligible(inv)" type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs" @click="downloadEwayForHistoryBill(inv)">E-Way JSON</button>
+            <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs ml-auto" @click="dangerMenuId = dangerMenuId === inv.id ? null : inv.id" @mouseenter="openHistoryMenu(inv.id)" @mouseleave="closeHistoryMenu">⋯</button>
           </div>
-          <div v-if="dangerMenuId === inv.id" class="grid grid-cols-2 gap-1 border-t border-slate-100 pt-2">
-            <button type="button" class="pp-btn pp-btn-ghost !py-1 text-xs" @click="openPrintPreview(inv); dangerMenuId = null">Preview</button>
-            <button v-if="isInvoiceActive(inv) && isEwayEligible(inv)" type="button" class="pp-btn pp-btn-ghost !py-1 text-xs" @click="downloadEwayForHistoryBill(inv); dangerMenuId = null">E-Way</button>
+          <div v-if="dangerMenuId === inv.id" class="grid grid-cols-2 gap-1 border-t border-slate-100 pt-2" @mouseenter="openHistoryMenu(inv.id)" @mouseleave="closeHistoryMenu">
             <button v-if="isInvoiceActive(inv)" type="button" class="pp-btn pp-btn-ghost !py-1 text-xs disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="editInvoice(inv); dangerMenuId = null">Edit</button>
             <button v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)" type="button" class="pp-btn pp-btn-ghost !py-1 text-xs" @click="createNoteFromHistory(inv, 'CREDIT_NOTE'); dangerMenuId = null">Credit note</button>
             <button v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)" type="button" class="pp-btn pp-btn-ghost !py-1 text-xs" @click="createNoteFromHistory(inv, 'DEBIT_NOTE'); dangerMenuId = null">Debit note</button>
@@ -2746,27 +2757,28 @@ onMounted(async () => {
                     v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv)"
                     @click="openPaymentModal(inv)"
                     class="pp-btn pp-btn-primary !px-2 !py-1 text-xs"
-                  >Paisa</button>
+                  >Payment</button>
                   <button @click="downloadPDF(inv)" class="pp-btn pp-btn-ghost !px-2 !py-1 text-xs font-semibold">PDF</button>
                   <button type="button" class="pp-btn pp-btn-ghost !px-2 !py-1 text-xs" @click="copyInvoice(inv)">Copy</button>
+                  <button type="button" class="pp-btn pp-btn-ghost !px-2 !py-1 text-xs" @click="openPrintPreview(inv)">Preview</button>
+                  <button
+                    v-if="isInvoiceActive(inv) && isEwayEligible(inv)"
+                    type="button"
+                    class="pp-btn pp-btn-ghost !px-2 !py-1 text-xs"
+                    @click="downloadEwayForHistoryBill(inv)"
+                  >E-Way JSON</button>
                   <button
                     type="button"
                     class="pp-btn pp-btn-ghost !px-2 !py-1 text-xs"
-                    @click="dangerMenuId = dangerMenuId === inv.id ? null : inv.id"
+                    @mouseenter="openHistoryMenu(inv.id)"
+                    @mouseleave="closeHistoryMenu"
                   >⋯</button>
                 </div>
               </td>
             </tr>
-            <tr v-if="dangerMenuId === inv.id" class="border-t border-slate-100 bg-slate-50">
+            <tr v-if="dangerMenuId === inv.id" class="border-t border-slate-100 bg-slate-50" @mouseenter="openHistoryMenu(inv.id)" @mouseleave="closeHistoryMenu">
               <td colspan="10" class="px-3 py-2">
                 <div class="flex flex-wrap justify-end gap-1">
-                  <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs" @click="openPrintPreview(inv); dangerMenuId = null">Preview</button>
-                  <button
-                    v-if="isInvoiceActive(inv) && isEwayEligible(inv)"
-                    type="button"
-                    class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs"
-                    @click="downloadEwayForHistoryBill(inv); dangerMenuId = null"
-                  >E-Way JSON</button>
                   <button
                     v-if="isInvoiceActive(inv)"
                     type="button"
@@ -3051,7 +3063,7 @@ onMounted(async () => {
         <p :class="gstrBillHistoryLabel(gstHint).inJson ? 'text-emerald-800' : 'text-rose-700'">
           {{ gstrBillHistoryLabel(gstHint).text }}
         </p>
-        <p class="text-slate-700 whitespace-pre-wrap">{{ gstrBillHistoryLabel(gstHint).reason || 'Is bill ki koi rok nahi. JSON mein jayegi.' }}</p>
+        <p class="text-slate-700 whitespace-pre-wrap">{{ gstrBillHistoryLabel(gstHint).reason || 'Is bill ki koi rok nahi.' }}</p>
         <div class="flex justify-end gap-2">
           <button type="button" class="pp-btn pp-btn-ghost" @click="gstHint = null">Band</button>
           <button

@@ -543,7 +543,7 @@ describe('gstrBillHistoryLabel', () => {
     expect(gstrBillHistoryLabel(bill({ id: 'b2b' }))).toMatchObject({
       section: 'B2B',
       inJson: true,
-      text: 'B2B · JSON mein jayegi',
+      text: 'B2B',
     })
     expect(gstrBillHistoryLabel(bill({
       id: 'bos',
@@ -559,6 +559,7 @@ describe('gstrBillHistoryLabel', () => {
       items: [{ item_id: null, name: 'Box', hsn: '48191010', qty: 1, unit: 'NOS', rate: 100000, gst: 18 }],
     }))
     expect(b2cl.section).toBe('B2CL')
+    expect(b2cl.text).toBe('B2C')
     expect(b2cl.inJson).toBe(true)
 
     const b2cs = gstrBillHistoryLabel(bill({
@@ -566,7 +567,7 @@ describe('gstrBillHistoryLabel', () => {
       party_snapshot: { is_consumer: true, state: '05' },
     }))
     expect(b2cs.section).toBe('B2CS')
-    expect(b2cs.inJson).toBe(true)
+    expect(b2cs.text).toBe('B2C')
 
     expect(gstrBillHistoryLabel(bill({ id: 'cn', doc_type: 'CREDIT_NOTE' }))).toMatchObject({
       section: 'Note',
@@ -590,7 +591,7 @@ describe('gstrBillHistoryLabel', () => {
     const challan = gstrBillHistoryLabel(bill({ id: 'dc', doc_type: 'DELIVERY_CHALLAN' }))
     expect(challan.section).toBe('Challan')
     expect(challan.inJson).toBe(false)
-    expect(challan.text).toContain('JSON mein nahi')
+    expect(challan.text).toBe('Challan')
 
     const cancelled = gstrBillHistoryLabel(bill({ id: 'cx', cancelled_at: '2026-06-01' }))
     expect(cancelled.section).toBe('B2B')
