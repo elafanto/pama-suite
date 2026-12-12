@@ -2577,7 +2577,61 @@ onMounted(async () => {
         <span class="ml-auto self-center text-sm text-slate-400">{{ filteredInvoices.length }} invoices found</span>
       </div>
 
-      <div class="pp-card overflow-x-auto">
+      <div class="lg:hidden space-y-2">
+        <div v-if="filteredInvoices.length === 0" class="pp-card p-6 text-center text-sm text-slate-400">Koi bill nahi.</div>
+        <div v-for="inv in filteredInvoices" :key="inv.id" class="pp-card p-3 space-y-2" :class="isInvoiceCancelled(inv) ? 'bg-slate-50' : ''">
+          <div class="flex items-start gap-2">
+            <input type="checkbox" class="mt-1" :checked="selectedHistoryIds.includes(inv.id)" @change="toggleHistorySelect(inv.id)" />
+            <div class="min-w-0 flex-1">
+              <div class="flex items-baseline justify-between gap-2">
+                <div class="font-bold text-navy">
+                  {{ inv.bill_no }}
+                  <span v-if="isDeliveryChallan(inv)" class="ml-1 text-[10px] px-1 rounded bg-sky-100 text-sky-800">DC</span>
+                  <span v-if="isCreditNote(inv)" class="ml-1 text-[10px] px-1 rounded bg-violet-100 text-violet-800">CN</span>
+                  <span v-if="isInvoiceCancelled(inv)" class="ml-1 text-[10px] px-1 rounded bg-slate-700 text-white">Cancelled</span>
+                  <span v-if="firmStore.isSalesLocked(inv.date)" class="ml-1 text-[10px]">🔒</span>
+                </div>
+                <div class="shrink-0 text-xs text-slate-500">{{ inv.date }}</div>
+              </div>
+              <div class="truncate text-sm font-semibold">{{ inv.party_name }}</div>
+            </div>
+          </div>
+          <div class="flex items-center justify-between gap-2 text-sm">
+            <div>
+              <div class="text-[11px] text-slate-500">Total</div>
+              <div class="font-semibold">₹{{ inv.grand_total.toLocaleString('en-IN') }}</div>
+            </div>
+            <div class="text-right">
+              <div class="text-[11px] text-slate-500">Baqi</div>
+              <div class="font-semibold" :class="hidesBillReceivable(inv) || historyDue(inv) <= 0.01 ? 'text-emerald-700' : 'text-rose-600'">
+                {{ hidesBillReceivable(inv) || historyDue(inv) <= 0.01 ? '—' : `₹${historyDue(inv).toLocaleString('en-IN')}` }}
+              </div>
+            </div>
+            <button type="button" class="text-left text-[11px] font-semibold underline" :class="gstrBillHistoryLabel(inv).inJson ? 'text-emerald-700' : 'text-rose-700'" @click="gstHint = inv">
+              {{ gstrBillHistoryLabel(inv).text }}
+            </button>
+          </div>
+          <div class="flex gap-1">
+            <button v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv)" type="button" class="pp-btn pp-btn-primary !py-1 !px-2 text-xs" @click="openPaymentModal(inv)">Paisa</button>
+            <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs" @click="downloadPDF(inv)">PDF</button>
+            <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs ml-auto" @click="dangerMenuId = dangerMenuId === inv.id ? null : inv.id">⋯</button>
+          </div>
+          <div v-if="dangerMenuId === inv.id" class="grid grid-cols-2 gap-1 border-t border-slate-100 pt-2">
+            <button type="button" class="pp-btn pp-btn-ghost !py-1 text-xs" @click="openPrintPreview(inv); dangerMenuId = null">Preview</button>
+            <button v-if="isInvoiceActive(inv) && isEwayEligible(inv)" type="button" class="pp-btn pp-btn-ghost !py-1 text-xs" @click="downloadEwayForHistoryBill(inv); dangerMenuId = null">E-Way</button>
+            <button v-if="isInvoiceActive(inv)" type="button" class="pp-btn pp-btn-ghost !py-1 text-xs disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="editInvoice(inv); dangerMenuId = null">Edit</button>
+            <button type="button" class="pp-btn pp-btn-ghost !py-1 text-xs" @click="copyInvoice(inv); dangerMenuId = null">Copy</button>
+            <button v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)" type="button" class="pp-btn pp-btn-ghost !py-1 text-xs" @click="createNoteFromHistory(inv, 'CREDIT_NOTE'); dangerMenuId = null">Credit note</button>
+            <button v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)" type="button" class="pp-btn pp-btn-ghost !py-1 text-xs" @click="createNoteFromHistory(inv, 'DEBIT_NOTE'); dangerMenuId = null">Debit note</button>
+            <button v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv) && (inv.amt_paid || 0) > 0" type="button" class="pp-btn pp-btn-ghost !py-1 text-xs text-rose-700" @click="clearInvoicePayment(inv); dangerMenuId = null">Payment hatao</button>
+            <button v-if="isInvoiceCancelled(inv)" type="button" class="pp-btn pp-btn-ghost !py-1 text-xs" @click="openUncancelModal(inv)">Un-cancel</button>
+            <button v-if="isInvoiceActive(inv)" type="button" class="pp-btn pp-btn-danger !py-1 text-xs disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="cancelInvoice(inv)">Cancel</button>
+            <button type="button" class="pp-btn pp-btn-ghost !py-1 text-xs text-red-700 disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="openHardDeleteModal(inv)">Hard delete</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="pp-card overflow-x-auto hidden lg:block">
         <table class="w-full text-sm min-w-[900px]">
           <thead class="bg-slate-50 text-slate-500 text-xs uppercase font-semibold">
             <tr>
