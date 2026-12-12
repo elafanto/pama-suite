@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useFirmStore } from '@/stores/firm'
 import { usePartyStore } from '@/stores/parties'
@@ -20,33 +20,6 @@ const route = useRoute()
 type ProductionTab = 'jobs' | 'reels' | 'daily' | 'consumables' | 'reports'
 
 const activeTab = ref<ProductionTab>(route.path === '/paper-reels' ? 'reels' : 'daily')
-const breakdownBarEl = ref<HTMLElement | null>(null)
-const stockBarEl = ref<HTMLElement | null>(null)
-const breakdownHeadTop = ref(0)
-const stockHeadTop = ref(0)
-let reelBarObservers: ResizeObserver[] = []
-
-function bindReelHeaderOffsets() {
-  reelBarObservers.forEach((observer) => observer.disconnect())
-  reelBarObservers = []
-  const pairs: Array<[HTMLElement | null, { value: number }]> = [
-    [breakdownBarEl.value, breakdownHeadTop],
-    [stockBarEl.value, stockHeadTop],
-  ]
-  for (const [el, target] of pairs) {
-    if (!el) continue
-    const apply = () => { target.value = Math.ceil(el.getBoundingClientRect().height) }
-    apply()
-    const observer = new ResizeObserver(apply)
-    observer.observe(el)
-    reelBarObservers.push(observer)
-  }
-}
-
-watch(activeTab, (tab) => {
-  if (tab !== 'reels') return
-  nextTick(bindReelHeaderOffsets)
-})
 const selectedJobId = ref('')
 const tabItems: { id: ProductionTab; label: string }[] = [
   { id: 'daily', label: 'Daily Entry' },
@@ -1221,16 +1194,11 @@ onMounted(async () => {
   await Promise.all([production.load(), partyStore.load(), itemStore.load()])
   selectedJobId.value = production.jobs[0]?.id || ''
   stageForm.job_id = openJobs.value[0]?.id || ''
-  if (activeTab.value === 'reels') nextTick(bindReelHeaderOffsets)
-})
-
-onBeforeUnmount(() => {
-  reelBarObservers.forEach((observer) => observer.disconnect())
 })
 </script>
 
 <template>
-  <div class="p-4 sm:p-6 mx-auto space-y-4" :class="activeTab === 'reels' ? 'max-w-none' : 'max-w-7xl'">
+  <div class="p-4 sm:p-6 max-w-7xl mx-auto space-y-4">
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
       <div>
         <h1 class="text-2xl font-bold tracking-tight">Production</h1>
@@ -1495,23 +1463,21 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <section :style="{ '--reel-head-top': breakdownHeadTop + 'px' }">
-          <div ref="breakdownBarEl" class="sticky top-0 z-40 bg-[#f0f4f8] py-2">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <h3 class="font-semibold text-sm text-navy">Breakdown · GSM / BF / Deckle / Color</h3>
-              <div class="flex flex-wrap items-center gap-2">
-                <label class="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
-                  <input v-model="showBreakdownZeroStock" type="checkbox" class="h-3.5 w-3.5" />
-                  Zero stock
-                </label>
-                <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs" @click="downloadAbstractPdf()">PDF</button>
-                <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs" @click="downloadLowStockPdf()">Low PDF</button>
-              </div>
+        <section>
+          <div class="flex flex-wrap items-center justify-between gap-2 py-2">
+            <h3 class="font-semibold text-sm text-navy">Breakdown · GSM / BF / Deckle / Color</h3>
+            <div class="flex flex-wrap items-center gap-2">
+              <label class="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
+                <input v-model="showBreakdownZeroStock" type="checkbox" class="h-3.5 w-3.5" />
+                Zero stock
+              </label>
+              <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs" @click="downloadAbstractPdf()">PDF</button>
+              <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs" @click="downloadLowStockPdf()">Low PDF</button>
             </div>
           </div>
-          <div class="pp-card">
-          <table class="w-full text-xs">
-            <thead class="reel-colhead text-[10px] uppercase text-slate-500">
+          <div class="reel-pane pp-card">
+          <table class="w-max min-w-full text-xs">
+            <thead class="text-[10px] uppercase text-slate-500">
               <tr>
                 <th class="p-2" :class="breakdownSort.thClass('paper_type')" @click="breakdownSort.toggle('paper_type')">Type{{ breakdownSort.indicator('paper_type') }}</th>
                 <th class="p-2" :class="breakdownSort.thClass('gsm')" @click="breakdownSort.toggle('gsm')">GSM{{ breakdownSort.indicator('gsm') }}</th>
@@ -1560,8 +1526,9 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
-      <section class="xl:col-span-2 pp-card p-3 min-w-0" :style="{ '--reel-head-top': stockHeadTop + 'px' }">
-        <div ref="stockBarEl" class="sticky top-0 z-40 -mx-3 -mt-3 border-b border-slate-200 bg-white px-3 pb-2 pt-2">
+      <section class="xl:col-span-2 min-w-0">
+        <div class="pp-card">
+        <div class="sticky top-0 z-20 border-b border-slate-200 bg-white px-3 py-2">
           <div class="flex flex-wrap items-center gap-2">
             <h2 class="font-semibold text-navy">Paper Reel Stock</h2>
             <span class="text-xs text-slate-500">
@@ -1578,7 +1545,9 @@ onBeforeUnmount(() => {
             </button>
             <a href="#add-reel" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs no-underline">Add Reel</a>
           </div>
-          <div class="mt-2 grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+        </div>
+        <div class="border-b border-slate-200 px-3 py-2">
+          <div class="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-7 gap-2">
             <div>
               <label class="pp-label">Reel No</label>
               <input
@@ -1652,9 +1621,9 @@ onBeforeUnmount(() => {
             Active reel nahi. Pehle Add Reel se stock daalo.
           </p>
         </div>
-      <div>
-        <table class="reel-stock-table w-full text-xs">
-          <thead class="reel-colhead text-[10px] uppercase text-slate-500">
+        <div class="reel-pane">
+        <table class="reel-stock-table w-max min-w-full text-xs">
+          <thead class="text-[10px] uppercase text-slate-500">
             <tr>
               <th class="pin-left text-center min-w-[2.5rem]">
                 <input
@@ -1685,7 +1654,7 @@ onBeforeUnmount(() => {
           </thead>
           <tbody class="divide-y">
             <tr v-for="reel in filteredReels" :key="reel.id">
-              <td class="p-3 text-center sticky left-0 z-10 bg-white">
+              <td class="pin-left text-center bg-white">
                 <input
                   v-if="reel.status === 'active' && reel.current_weight > 0"
                   type="checkbox"
@@ -1823,7 +1792,8 @@ onBeforeUnmount(() => {
             </tr>
           </tbody>
         </table>
-      </div>
+        </div>
+        </div>
       </section>
 
       <div class="space-y-6">
@@ -2553,23 +2523,41 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.reel-colhead th {
+.reel-pane {
+  overflow: auto;
+  max-height: calc(100dvh - 11rem);
+}
+.reel-pane table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.reel-pane thead th {
   position: sticky;
-  top: var(--reel-head-top, 0px);
-  z-index: 30;
+  top: 0;
+  z-index: 2;
   background: #f8fafc;
   box-shadow: inset 0 -1px 0 #e2e8f0;
 }
-.reel-colhead th.pin-left {
+.reel-pane thead th.pin-left,
+.reel-pane td.pin-left {
+  position: sticky;
   left: 0;
-  z-index: 35;
+}
+.reel-pane td.pin-left {
+  z-index: 1;
+  background: #fff;
+}
+.reel-pane thead th.pin-left {
+  z-index: 3;
+  background: #f8fafc;
 }
 .reel-stock-table th,
 .reel-stock-table td {
   padding: 0.2rem 0.35rem !important;
   vertical-align: middle;
 }
-.reel-stock-table th {
+.reel-stock-table th,
+.reel-stock-table td {
   white-space: nowrap;
 }
 </style>
