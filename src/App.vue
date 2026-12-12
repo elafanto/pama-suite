@@ -177,7 +177,7 @@ onUnmounted(() => {
         >
           <span class="truncate">Firm: {{ activeFirmLabel }}</span>
         </RouterLink>
-        <div class="hidden sm:flex flex-col items-center shrink-0">
+        <div class="flex shrink-0 items-center gap-1 sm:flex-col sm:items-center">
           <button
             type="button"
             class="pp-btn pp-btn-ghost !py-1 !px-2 text-[10px] !text-sky-100 !bg-white/10 hover:!bg-white/20 border border-white/20 whitespace-nowrap sm:text-xs"
