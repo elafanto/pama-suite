@@ -2612,15 +2612,15 @@ onMounted(async () => {
             </button>
           </div>
           <div class="flex gap-1">
-            <button v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv)" type="button" class="pp-btn pp-btn-primary !py-1 !px-2 text-xs" @click="openPaymentModal(inv)">Paisa</button>
+            <button type="button" class="pp-btn pp-btn-primary !py-1 !px-2 text-xs" v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv)" @click="openPaymentModal(inv)">Paisa</button>
             <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs" @click="downloadPDF(inv)">PDF</button>
+            <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs" @click="copyInvoice(inv)">Copy</button>
             <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs ml-auto" @click="dangerMenuId = dangerMenuId === inv.id ? null : inv.id">⋯</button>
           </div>
           <div v-if="dangerMenuId === inv.id" class="grid grid-cols-2 gap-1 border-t border-slate-100 pt-2">
             <button type="button" class="pp-btn pp-btn-ghost !py-1 text-xs" @click="openPrintPreview(inv); dangerMenuId = null">Preview</button>
             <button v-if="isInvoiceActive(inv) && isEwayEligible(inv)" type="button" class="pp-btn pp-btn-ghost !py-1 text-xs" @click="downloadEwayForHistoryBill(inv); dangerMenuId = null">E-Way</button>
             <button v-if="isInvoiceActive(inv)" type="button" class="pp-btn pp-btn-ghost !py-1 text-xs disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="editInvoice(inv); dangerMenuId = null">Edit</button>
-            <button type="button" class="pp-btn pp-btn-ghost !py-1 text-xs" @click="copyInvoice(inv); dangerMenuId = null">Copy</button>
             <button v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)" type="button" class="pp-btn pp-btn-ghost !py-1 text-xs" @click="createNoteFromHistory(inv, 'CREDIT_NOTE'); dangerMenuId = null">Credit note</button>
             <button v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)" type="button" class="pp-btn pp-btn-ghost !py-1 text-xs" @click="createNoteFromHistory(inv, 'DEBIT_NOTE'); dangerMenuId = null">Debit note</button>
             <button v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv) && (inv.amt_paid || 0) > 0" type="button" class="pp-btn pp-btn-ghost !py-1 text-xs text-rose-700" @click="clearInvoicePayment(inv); dangerMenuId = null">Payment hatao</button>
@@ -2631,11 +2631,11 @@ onMounted(async () => {
         </div>
       </div>
 
-      <div class="pp-card overflow-x-auto hidden lg:block">
-        <table class="w-full text-sm min-w-[900px]">
+      <div class="pp-card hidden lg:block">
+        <table class="w-full text-sm">
           <thead class="bg-slate-50 text-slate-500 text-xs uppercase font-semibold">
             <tr>
-              <th class="sticky left-0 z-20 w-8 bg-slate-50 px-2 py-2.5 text-center">
+              <th class="w-8 bg-slate-50 px-2 py-2 text-center">
                 <input
                   type="checkbox"
                   title="Select all bills in this list"
@@ -2644,8 +2644,8 @@ onMounted(async () => {
                   @change="toggleHistorySelectAll"
                 />
               </th>
-              <th class="sticky left-8 z-20 bg-slate-50 px-3 py-2.5 min-w-[6.5rem]" :class="salesSort.thClass('bill_no')" @click="salesSort.toggle('bill_no')">Bill No{{ salesSort.indicator('bill_no') }}</th>
-              <th class="sticky left-[8.5rem] z-20 bg-slate-50 px-3 py-2.5 min-w-[8rem] shadow-[4px_0_6px_-4px_rgba(15,23,42,0.35)]" :class="salesSort.thClass('party_name')" @click="salesSort.toggle('party_name')">Party{{ salesSort.indicator('party_name') }}</th>
+              <th class="bg-slate-50 px-2 py-2" :class="salesSort.thClass('bill_no')" @click="salesSort.toggle('bill_no')">Bill No{{ salesSort.indicator('bill_no') }}</th>
+              <th class="bg-slate-50 px-2 py-2" :class="salesSort.thClass('party_name')" @click="salesSort.toggle('party_name')">Party{{ salesSort.indicator('party_name') }}</th>
               <th class="px-4 py-2.5" :class="salesSort.thClass('date')" @click="salesSort.toggle('date', 'desc')">Date{{ salesSort.indicator('date') }}</th>
               <th class="px-4 py-2.5" :class="salesSort.thClass('grand_total', 'right')" @click="salesSort.toggle('grand_total', 'desc')">Total{{ salesSort.indicator('grand_total') }}</th>
               <th class="px-4 py-2.5" :class="salesSort.thClass('amt_paid', 'right')" @click="salesSort.toggle('amt_paid', 'desc')">Paid{{ salesSort.indicator('amt_paid') }}</th>
@@ -2661,11 +2661,12 @@ onMounted(async () => {
                 <div class="text-4xl mb-2">🧾</div>No invoices found.
               </td>
             </tr>
-            <tr v-for="inv in filteredInvoices" :key="inv.id" class="group border-t border-slate-100 hover:bg-slate-50/50" :class="{ 'bg-slate-50/80': isInvoiceCancelled(inv) }">
-              <td class="sticky left-0 z-10 px-2 py-2.5 text-center group-hover:bg-slate-50" :class="isInvoiceCancelled(inv) ? 'bg-slate-100' : 'bg-white'">
+            <template v-for="inv in filteredInvoices" :key="inv.id">
+            <tr class="group border-t border-slate-100 hover:bg-slate-50/50" :class="{ 'bg-slate-50/80': isInvoiceCancelled(inv) }">
+              <td class="px-2 py-2 text-center" :class="isInvoiceCancelled(inv) ? 'bg-slate-100' : 'bg-white'">
                 <input type="checkbox" :checked="selectedHistoryIds.includes(inv.id)" @change="toggleHistorySelect(inv.id)" />
               </td>
-              <td class="sticky left-8 z-10 px-3 py-2.5 font-bold text-navy min-w-[6.5rem] group-hover:bg-slate-50" :class="isInvoiceCancelled(inv) ? 'bg-slate-100' : 'bg-white'">
+              <td class="px-2 py-2 font-bold text-navy whitespace-nowrap" :class="isInvoiceCancelled(inv) ? 'bg-slate-100' : ''">
                 {{ inv.bill_no }}
                 <span
                   v-if="isDeliveryChallan(inv)"
@@ -2680,7 +2681,7 @@ onMounted(async () => {
                   class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-slate-700 text-white font-semibold uppercase tracking-wide"
                 >Cancelled</span>
               </td>
-              <td class="sticky left-[8.5rem] z-10 px-3 py-2.5 min-w-[8rem] shadow-[4px_0_6px_-4px_rgba(15,23,42,0.25)] group-hover:bg-slate-50" :class="isInvoiceCancelled(inv) ? 'bg-slate-100' : 'bg-white'">{{ inv.party_name }}</td>
+              <td class="px-2 py-2 max-w-[14rem] truncate" :title="inv.party_name">{{ inv.party_name }}</td>
               <td class="px-4 py-2.5 text-slate-500">
                 {{ inv.date }}
                 <span
@@ -2739,79 +2740,81 @@ onMounted(async () => {
                   {{ gstrBillHistoryLabel(inv).text }}
                 </button>
               </td>
-              <td class="px-4 py-2.5 text-right whitespace-nowrap">
-                <div class="inline-flex items-center justify-end gap-1 relative">
+              <td class="px-2 py-2 text-right">
+                <div class="flex flex-wrap items-center justify-end gap-1">
                   <button
                     v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv)"
                     @click="openPaymentModal(inv)"
                     class="pp-btn pp-btn-primary !px-2 !py-1 text-xs"
                   >Paisa</button>
                   <button @click="downloadPDF(inv)" class="pp-btn pp-btn-ghost !px-2 !py-1 text-xs font-semibold">PDF</button>
+                  <button type="button" class="pp-btn pp-btn-ghost !px-2 !py-1 text-xs" @click="copyInvoice(inv)">Copy</button>
                   <button
                     type="button"
                     class="pp-btn pp-btn-ghost !px-2 !py-1 text-xs"
                     @click="dangerMenuId = dangerMenuId === inv.id ? null : inv.id"
                   >⋯</button>
-                  <div
-                    v-if="dangerMenuId === inv.id"
-                    class="absolute right-0 top-full mt-1 z-20 min-w-[12rem] rounded-lg border border-slate-200 bg-white shadow-lg text-left py-1"
-                  >
-                    <button type="button" class="w-full px-3 py-2 text-xs text-left hover:bg-slate-50" @click="openPrintPreview(inv); dangerMenuId = null">Preview</button>
-                    <button
-                      v-if="isInvoiceActive(inv) && isEwayEligible(inv)"
-                      type="button"
-                      class="w-full px-3 py-2 text-xs text-left hover:bg-slate-50"
-                      @click="downloadEwayForHistoryBill(inv); dangerMenuId = null"
-                    >E-Way JSON</button>
-                    <button
-                      v-if="isInvoiceActive(inv)"
-                      type="button"
-                      class="w-full px-3 py-2 text-xs text-left hover:bg-slate-50 disabled:opacity-40"
-                      :disabled="firmStore.isSalesLocked(inv.date)"
-                      @click="editInvoice(inv); dangerMenuId = null"
-                    >Edit</button>
-                    <button type="button" class="w-full px-3 py-2 text-xs text-left hover:bg-slate-50" @click="copyInvoice(inv); dangerMenuId = null">Copy</button>
-                    <button
-                      v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)"
-                      type="button"
-                      class="w-full px-3 py-2 text-xs text-left hover:bg-slate-50"
-                      @click="createNoteFromHistory(inv, 'CREDIT_NOTE'); dangerMenuId = null"
-                    >Credit note</button>
-                    <button
-                      v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)"
-                      type="button"
-                      class="w-full px-3 py-2 text-xs text-left hover:bg-slate-50"
-                      @click="createNoteFromHistory(inv, 'DEBIT_NOTE'); dangerMenuId = null"
-                    >Debit note</button>
-                    <button
-                      v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv) && (inv.amt_paid || 0) > 0"
-                      type="button"
-                      class="w-full px-3 py-2 text-xs text-left text-rose-700 hover:bg-rose-50"
-                      @click="clearInvoicePayment(inv); dangerMenuId = null"
-                    >Payment hatao</button>
-                    <button
-                      v-if="isInvoiceCancelled(inv)"
-                      type="button"
-                      class="w-full px-3 py-2 text-xs text-left text-amber-900 hover:bg-amber-50"
-                      @click="openUncancelModal(inv)"
-                    >Un-cancel…</button>
-                    <button
-                      v-if="isInvoiceActive(inv)"
-                      type="button"
-                      class="w-full px-3 py-2 text-xs text-left font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-40"
-                      :disabled="firmStore.isSalesLocked(inv.date)"
-                      @click="cancelInvoice(inv)"
-                    >Cancel</button>
-                    <button
-                      type="button"
-                      class="w-full px-3 py-2 text-xs text-left text-red-700 hover:bg-red-50"
-                      :disabled="firmStore.isSalesLocked(inv.date)"
-                      @click="openHardDeleteModal(inv)"
-                    >Hard delete…</button>
-                  </div>
                 </div>
               </td>
             </tr>
+            <tr v-if="dangerMenuId === inv.id" class="border-t border-slate-100 bg-slate-50">
+              <td colspan="10" class="px-3 py-2">
+                <div class="flex flex-wrap justify-end gap-1">
+                  <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs" @click="openPrintPreview(inv); dangerMenuId = null">Preview</button>
+                  <button
+                    v-if="isInvoiceActive(inv) && isEwayEligible(inv)"
+                    type="button"
+                    class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs"
+                    @click="downloadEwayForHistoryBill(inv); dangerMenuId = null"
+                  >E-Way JSON</button>
+                  <button
+                    v-if="isInvoiceActive(inv)"
+                    type="button"
+                    class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs disabled:opacity-40"
+                    :disabled="firmStore.isSalesLocked(inv.date)"
+                    @click="editInvoice(inv); dangerMenuId = null"
+                  >Edit</button>
+                  <button
+                    v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)"
+                    type="button"
+                    class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs"
+                    @click="createNoteFromHistory(inv, 'CREDIT_NOTE'); dangerMenuId = null"
+                  >Credit note</button>
+                  <button
+                    v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)"
+                    type="button"
+                    class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs"
+                    @click="createNoteFromHistory(inv, 'DEBIT_NOTE'); dangerMenuId = null"
+                  >Debit note</button>
+                  <button
+                    v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv) && (inv.amt_paid || 0) > 0"
+                    type="button"
+                    class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs text-rose-700"
+                    @click="clearInvoicePayment(inv); dangerMenuId = null"
+                  >Payment hatao</button>
+                  <button
+                    v-if="isInvoiceCancelled(inv)"
+                    type="button"
+                    class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs"
+                    @click="openUncancelModal(inv)"
+                  >Un-cancel</button>
+                  <button
+                    v-if="isInvoiceActive(inv)"
+                    type="button"
+                    class="pp-btn pp-btn-danger !py-1 !px-2 text-xs disabled:opacity-40"
+                    :disabled="firmStore.isSalesLocked(inv.date)"
+                    @click="cancelInvoice(inv)"
+                  >Cancel</button>
+                  <button
+                    type="button"
+                    class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs text-red-700 disabled:opacity-40"
+                    :disabled="firmStore.isSalesLocked(inv.date)"
+                    @click="openHardDeleteModal(inv)"
+                  >Hard delete</button>
+                </div>
+              </td>
+            </tr>
+            </template>
           </tbody>
         </table>
       </div>
