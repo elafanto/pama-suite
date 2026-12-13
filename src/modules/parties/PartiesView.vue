@@ -16,6 +16,7 @@ const store = usePartyStore()
 const invoiceStore = useInvoiceStore()
 const search = ref('')
 const roleFilter = ref<'all' | PartyRole>('all')
+const partyMenuId = ref<string | null>(null)
 const showModal = ref(false)
 const editingId = ref<string | null>(null)
 const deleteTarget = ref<Party | null>(null)
@@ -291,29 +292,37 @@ onMounted(async () => {
     <div v-if="filtered.length === 0" class="pp-card p-10 text-center text-slate-400">
       No parties yet. Click “Add Party”.
     </div>
-    <div v-else class="grid gap-3">
-      <article v-for="p in filtered" :key="p.id" class="pp-card p-4">
-        <div class="flex flex-wrap items-start justify-between gap-3">
-          <div class="min-w-0">
-            <h2 class="font-bold text-navy text-base">{{ p.name }}</h2>
-            <p class="text-xs font-mono mt-0.5" :class="!p.is_consumer && !formatGstin(p.gst) ? 'text-rose-700 font-semibold' : 'text-slate-600'">
+    <div v-else class="grid gap-2">
+      <article
+        v-for="p in filtered"
+        :key="p.id"
+        class="pp-card p-2 text-sm"
+        @mouseenter="partyMenuId = p.id"
+        @mouseleave="partyMenuId = null"
+      >
+        <div class="flex items-center gap-2">
+          <div class="min-w-0 flex-1">
+            <div class="truncate font-bold text-navy">{{ p.name }}</div>
+            <div class="truncate text-[11px]" :class="!p.is_consumer && !formatGstin(p.gst) ? 'text-rose-700 font-semibold' : 'text-slate-500'">
               {{ p.is_consumer ? 'Consumer' : (formatGstin(p.gst) || 'GSTIN khali') }}
               <span v-if="p.state"> · {{ p.state }}</span>
-            </p>
-            <p class="text-sm mt-1" :class="partyOutstanding(p) > 0.01 ? 'font-semibold text-rose-700' : 'text-emerald-700'">
-              Baqi {{ partyOutstanding(p) > 0.01 ? `₹${n2(partyOutstanding(p))}` : '—' }}
-            </p>
-            <p class="text-[11px] text-slate-400 mt-0.5">{{ p.roles.join(' · ') }}<span v-if="p.phone"> · {{ p.phone }}</span></p>
+            </div>
           </div>
-          <div class="flex gap-2">
-            <RouterLink class="pp-btn pp-btn-primary !py-1.5 !text-xs" :to="{ path: '/billing', query: { tab: 'history', party: p.name } }">Bills</RouterLink>
-            <RouterLink class="pp-btn pp-btn-ghost !py-1.5 !text-xs" :to="{ path: '/accounting', query: { tab: 'partyLedger', partyId: p.id } }">Khata</RouterLink>
+          <div class="shrink-0 text-right text-xs font-semibold" :class="partyOutstanding(p) > 0.01 ? 'text-rose-700' : 'text-emerald-700'">
+            {{ partyOutstanding(p) > 0.01 ? `₹${n2(partyOutstanding(p))}` : '—' }}
           </div>
+          <RouterLink class="pp-btn pp-btn-primary !py-1 !px-2 !text-xs shrink-0" :to="{ path: '/billing', query: { tab: 'history', party: p.name } }" @click.stop>Bills</RouterLink>
+          <RouterLink class="pp-btn pp-btn-ghost !py-1 !px-2 !text-xs shrink-0" :to="{ path: '/accounting', query: { tab: 'partyLedger', partyId: p.id } }" @click.stop>Khata</RouterLink>
+          <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 !text-xs lg:hidden shrink-0" @click="partyMenuId = partyMenuId === p.id ? null : p.id">⋯</button>
         </div>
-        <div class="flex gap-2 mt-3">
-          <button class="pp-btn pp-btn-ghost !py-1 !text-xs" @click="openEdit(p)">Edit</button>
-          <button class="pp-btn pp-btn-ghost !py-1 !text-xs" @click="openMerge(p)">Merge</button>
-          <button class="pp-btn pp-btn-danger !py-1 !text-xs" @click="openDelete(p)">Delete</button>
+        <div class="hist-fold" :class="{ open: partyMenuId === p.id }">
+          <div>
+            <div class="flex gap-1 pt-1">
+              <button class="pp-btn pp-btn-ghost !py-0.5 !px-2 !text-xs" @click="openEdit(p)">Edit</button>
+              <button class="pp-btn pp-btn-ghost !py-0.5 !px-2 !text-xs" @click="openMerge(p)">Merge</button>
+              <button class="pp-btn pp-btn-danger !py-0.5 !px-2 !text-xs" @click="openDelete(p)">Delete</button>
+            </div>
+          </div>
         </div>
       </article>
     </div>
@@ -548,3 +557,13 @@ onMounted(async () => {
     </PpModal>
   </div>
 </template>
+
+<style>
+.hist-fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 180ms ease;
+}
+.hist-fold.open { grid-template-rows: 1fr; }
+.hist-fold > div { overflow: hidden; }
+</style>

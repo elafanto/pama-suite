@@ -1240,7 +1240,7 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
               </tr>
             </thead>
             <tbody class="divide-y text-sm">
-              <tr v-for="v in filteredVouchers" :key="v.id" class="hover:bg-slate-50/50">
+              <tr v-for="v in filteredVouchers" :key="v.id" class="group hover:bg-slate-50/50">
                 <td class="py-3 px-4">{{ v.date }}</td>
                 <td class="py-3 px-4 font-mono font-semibold">{{ v.voucher_no }}</td>
                 <td class="py-3 px-4">
@@ -1262,40 +1262,18 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
                 <td class="py-3 px-4 text-right font-mono font-medium">
                   ₹{{ n2(v.entries.reduce((sum, e) => sum + e.debit, 0)) }}
                 </td>
-                <td class="py-3 px-4 text-center">
-                  <div class="flex justify-center gap-2 flex-wrap">
+                <td class="py-2 px-2 text-right">
+                  <div class="flex justify-end gap-1">
+                    <button type="button" class="pp-btn pp-btn-ghost !px-2 !py-0.5 text-xs" @click="viewVoucherDetail(v)">Details</button>
+                    <button v-if="voucherHasDoc[v.id]" type="button" class="pp-btn pp-btn-ghost !px-2 !py-0.5 text-xs lg:opacity-0 lg:pointer-events-none lg:group-hover:opacity-100 lg:group-hover:pointer-events-auto" @click="openEntityDocument('voucher', v.id)">File</button>
+                    <button v-if="voucherHasDoc[v.id]" type="button" class="pp-btn pp-btn-ghost !px-2 !py-0.5 text-xs lg:opacity-0 lg:pointer-events-none lg:group-hover:opacity-100 lg:group-hover:pointer-events-auto" @click="downloadEntityDocument('voucher', v.id)">Save</button>
+                    <button v-if="voucherHasDoc[v.id]" type="button" class="pp-btn pp-btn-ghost !px-2 !py-0.5 text-xs lg:opacity-0 lg:pointer-events-none lg:group-hover:opacity-100 lg:group-hover:pointer-events-auto" @click="shareEntityDocumentWhatsApp('voucher', v.id)">WA</button>
                     <button
-                      v-if="voucherHasDoc[v.id]"
-                      type="button"
-                      class="pp-btn pp-btn-ghost px-2 py-0.5 text-xs"
-                      title="View voucher scan"
-                      @click="openEntityDocument('voucher', v.id)"
-                    >📎 View</button>
-                    <button
-                      v-if="voucherHasDoc[v.id]"
-                      type="button"
-                      class="pp-btn pp-btn-ghost px-2 py-0.5 text-xs"
-                      title="Download voucher scan"
-                      @click="downloadEntityDocument('voucher', v.id)"
-                    >⬇️</button>
-                    <button
-                      v-if="voucherHasDoc[v.id]"
-                      type="button"
-                      class="pp-btn pp-btn-ghost px-2 py-0.5 text-xs"
-                      title="WhatsApp share"
-                      @click="shareEntityDocumentWhatsApp('voucher', v.id)"
-                    >📤</button>
-                    <button @click="viewVoucherDetail(v)" class="pp-btn pp-btn-ghost px-2 py-0.5 text-xs">
-                      👁️ Details
-                    </button>
-                    <!-- Allow delete for manual vouchers -->
-                    <button 
                       v-if="['PAYMENT', 'RECEIPT', 'JOURNAL', 'CONTRA'].includes(v.type)"
-                      @click="removeVoucher(v.id)" 
-                      class="pp-btn pp-btn-ghost px-2 py-0.5 text-xs text-rose-600 hover:bg-rose-50"
-                    >
-                      🗑️ Delete
-                    </button>
+                      type="button"
+                      class="pp-btn pp-btn-ghost !px-2 !py-0.5 text-xs text-rose-600 lg:opacity-0 lg:pointer-events-none lg:group-hover:opacity-100 lg:group-hover:pointer-events-auto"
+                      @click="removeVoucher(v.id)"
+                    >Delete</button>
                   </div>
                 </td>
               </tr>

@@ -272,6 +272,7 @@ const initialFormState = () => ({
 })
 
 const form = reactive(initialFormState())
+const billLineMore = reactive<Record<number, boolean>>({})
 
 /** Per-row expand for Size / GSM / BF (hidden by default). */
 const itemAttrsOpen = ref<Record<number, boolean>>({})
@@ -1902,7 +1903,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="p-4 max-w-7xl mx-auto hide-on-print">
+  <div class="p-4 max-w-7xl mx-auto hide-on-print" :class="activeTab === 'new' ? 'pb-28 lg:pb-4' : ''">
     <!-- Navbar Shell -->
     <header class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
       <div>
@@ -2233,7 +2234,42 @@ onMounted(async () => {
               </li>
             </ul>
           </div>
-          <div class="overflow-x-auto">
+          <div class="lg:hidden space-y-2 p-2">
+            <div
+              v-for="(row, idx) in form.items"
+              :key="'m'+idx"
+              class="rounded-lg border border-slate-200 p-2 space-y-1"
+              :class="rowHasStockWarning(row) ? 'bg-red-50' : isRowIncomplete(row) ? 'bg-amber-50/60' : 'bg-white'"
+            >
+              <div class="flex items-center gap-1">
+                <span class="w-4 text-[10px] font-bold text-slate-400">{{ idx + 1 }}</span>
+                <input v-model="row.name" list="itemList" class="pp-input !py-1 !px-2 text-xs min-w-0 flex-1" placeholder="Item" @input="handleItemSelect(row)" />
+                <button type="button" class="text-rose-600 font-bold px-1" @click="removeRow(idx)">✕</button>
+              </div>
+              <div class="grid grid-cols-3 gap-1">
+                <input v-model.number="row.qty" type="number" step="0.001" class="pp-input !py-1 !px-2 text-xs text-right" placeholder="Qty" />
+                <input v-model.number="row.rate" type="number" step="0.01" class="pp-input !py-1 !px-2 text-xs text-right" placeholder="Rate" />
+                <div class="flex items-center justify-end text-xs font-semibold text-navy">₹{{ n2(row.qty * row.rate) }}</div>
+              </div>
+              <button type="button" class="text-[11px] text-slate-500" @click="billLineMore[idx] = !billLineMore[idx]">
+                {{ billLineMore[idx] ? 'Kam' : 'HSN, unit, GST' }}
+              </button>
+              <div v-if="billLineMore[idx]" class="grid grid-cols-3 gap-1">
+                <input v-model="row.hsn" maxlength="4" inputmode="numeric" class="pp-input !py-1 !px-2 text-xs font-mono" placeholder="HSN" @input="sanitizeHsnInput(row)" @blur="onHsnBlur(row, idx)" />
+                <select v-model="row.unit" class="pp-input !py-1 !px-1 text-xs">
+                  <option>KG</option><option>PCS</option><option>MTR</option><option>TON</option><option>REAM</option><option>BOX</option><option>NOS</option>
+                </select>
+                <select v-model.number="row.gst" class="pp-input !py-1 !px-1 text-xs">
+                  <option :value="0">0%</option><option :value="5">5%</option><option :value="12">12%</option><option :value="18">18%</option><option :value="28">28%</option>
+                </select>
+                <input v-model="row.extra" class="pp-input !py-1 !px-2 text-xs col-span-3" placeholder="Extra" />
+                <input v-model="row.size" class="pp-input !py-1 !px-2 text-xs" placeholder="Size" />
+                <input v-model="row.gsm" class="pp-input !py-1 !px-2 text-xs" placeholder="GSM" />
+                <input v-model="row.bf" class="pp-input !py-1 !px-2 text-xs" placeholder="BF" />
+              </div>
+            </div>
+          </div>
+          <div class="hidden lg:block overflow-x-auto">
             <table class="w-full text-xs">
               <thead class="bg-slate-100 text-slate-500 uppercase font-semibold">
                 <tr>

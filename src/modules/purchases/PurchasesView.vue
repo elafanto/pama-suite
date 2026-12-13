@@ -165,6 +165,21 @@ const duplicateDeleteProgress = ref('')
 const selectedDuplicateIds = ref<string[]>([])
 const pendingScanFile = ref<File | null>(null)
 const purchaseHasDoc = ref<Record<string, boolean>>({})
+const purchaseMenuId = ref<string | null>(null)
+let purchaseMenuTimer = 0
+function openPurchaseMenu(id: string) {
+  window.clearTimeout(purchaseMenuTimer)
+  purchaseMenuId.value = id
+}
+function closePurchaseMenu() {
+  window.clearTimeout(purchaseMenuTimer)
+  purchaseMenuTimer = window.setTimeout(() => {
+    purchaseMenuId.value = null
+  }, 140)
+}
+function purchaseDue(pur: Purchase) {
+  return Math.max(0, (pur.grand_total || 0) - (pur.amt_paid || 0))
+}
 const attachTargetPurchase = ref<Purchase | null>(null)
 const attachBusy = ref(false)
 const attachFileInput = ref<HTMLInputElement | null>(null)
@@ -2525,142 +2540,130 @@ onMounted(async () => {
         </div>
       </div>
 
-      <div class="overflow-x-auto">
-        <table class="w-full min-w-[980px] text-left border-collapse">
-          <thead>
-            <tr class="border-b text-slate-500 font-semibold text-xs uppercase bg-slate-50">
-              <th v-if="correctionMode" class="sticky left-0 z-20 bg-slate-50 py-3 px-4 w-12 text-center">Move</th>
-              <th class="sticky z-20 bg-slate-50 py-3 px-4 min-w-[7rem]" :class="[purchaseSort.thClass('bill_no'), correctionMode ? 'left-12' : 'left-0']" @click="purchaseSort.toggle('bill_no')">Bill No{{ purchaseSort.indicator('bill_no') }}</th>
-              <th class="sticky z-20 bg-slate-50 py-3 px-4 min-w-[8rem] shadow-[4px_0_6px_-4px_rgba(15,23,42,0.35)]" :class="[purchaseSort.thClass('supplier_name'), correctionMode ? 'left-[10rem]' : 'left-[7rem]']" @click="purchaseSort.toggle('supplier_name')">Supplier{{ purchaseSort.indicator('supplier_name') }}</th>
-              <th class="py-3 px-4" :class="purchaseSort.thClass('date')" @click="purchaseSort.toggle('date', 'desc')">Date{{ purchaseSort.indicator('date') }}</th>
-              <th class="py-3 px-4" :class="purchaseSort.thClass('sub', 'right')" @click="purchaseSort.toggle('sub', 'desc')">Taxable{{ purchaseSort.indicator('sub') }}</th>
-              <th class="py-3 px-4" :class="purchaseSort.thClass('total_tax', 'right')" @click="purchaseSort.toggle('total_tax', 'desc')">GST{{ purchaseSort.indicator('total_tax') }}</th>
-              <th class="py-3 px-4" :class="purchaseSort.thClass('grand_total', 'right')" @click="purchaseSort.toggle('grand_total', 'desc')">Total{{ purchaseSort.indicator('grand_total') }}</th>
-              <th class="py-3 px-4" :class="purchaseSort.thClass('amt_paid', 'right')" @click="purchaseSort.toggle('amt_paid', 'desc')">Paid{{ purchaseSort.indicator('amt_paid') }}</th>
-              <th class="py-3 px-4" :class="purchaseSort.thClass('pay_status', 'center')" @click="purchaseSort.toggle('pay_status')">Status{{ purchaseSort.indicator('pay_status') }}</th>
-              <th class="py-3 px-4 text-center">Actions</th>
+      <div class="lg:hidden space-y-2">
+        <div v-if="filteredPurchases.length === 0" class="pp-card p-6 text-center text-sm text-slate-400">Koi purchase nahi.</div>
+        <div
+          v-for="pur in filteredPurchases"
+          :key="pur.id"
+          class="pp-card p-2 text-xs space-y-1"
+          @mouseenter="openPurchaseMenu(pur.id)"
+          @mouseleave="closePurchaseMenu"
+          @click="purchaseMenuId = purchaseMenuId === pur.id ? null : pur.id"
+        >
+          <div class="flex items-center gap-2">
+            <input
+              v-if="correctionMode"
+              v-model="selectedPurchaseIds"
+              type="checkbox"
+              :value="pur.id"
+              class="shrink-0"
+              @click.stop
+            />
+            <div class="min-w-0 flex-1">
+              <div class="flex items-baseline justify-between gap-2">
+                <div class="truncate font-bold text-navy">
+                  {{ pur.bill_no }}
+                  <span v-if="duplicatePurchaseIdSet.has(pur.id)" class="ml-1 text-[9px] px-1 rounded bg-amber-100 text-amber-800">Dup</span>
+                </div>
+                <div class="shrink-0 text-[10px] text-slate-500">{{ pur.date }}</div>
+              </div>
+              <div class="truncate font-semibold">{{ pur.supplier_name }}</div>
+            </div>
+            <div class="shrink-0 text-right leading-tight">
+              <div class="font-semibold">₹{{ n2(pur.grand_total) }}</div>
+              <div class="text-[10px]" :class="purchaseDue(pur) <= 0.01 ? 'text-emerald-700' : 'text-rose-600'">
+                {{ purchaseDue(pur) <= 0.01 ? '—' : `₹${n2(purchaseDue(pur))}` }}
+              </div>
+            </div>
+          </div>
+          <div class="flex flex-nowrap items-center gap-1" @click.stop>
+            <button v-if="pur.pay_status !== 'PAID'" type="button" title="Pay" class="pp-btn pp-btn-primary !h-6 !w-6 !p-0 text-xs font-bold" @click="openPaymentModal(pur)">₹</button>
+            <button v-if="!purchaseHasDoc[pur.id]" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="openAttachModal(pur)">Attach</button>
+            <button v-else type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="openEntityDocument('purchase', pur.id)">File</button>
+            <span class="ml-auto text-[10px] font-semibold" :class="pur.pay_status === 'PAID' ? 'text-emerald-700' : pur.pay_status === 'PARTIAL' ? 'text-amber-700' : 'text-rose-700'">{{ pur.pay_status }}</span>
+          </div>
+          <div class="hist-fold" :class="{ open: purchaseMenuId === pur.id }">
+            <div>
+              <div class="flex flex-wrap gap-1 border-t border-slate-100 pt-1" @click.stop>
+                <button v-if="pur.pay_status !== 'PAID'" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="payVendorRtgs(pur)">RTGS</button>
+                <button v-if="purchaseHasDoc[pur.id]" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="showDocInfo(pur)">Info</button>
+                <button v-if="purchaseHasDoc[pur.id]" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="downloadEntityDocument('purchase', pur.id)">Download</button>
+                <button v-if="purchaseHasDoc[pur.id]" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="shareEntityDocumentWhatsApp('purchase', pur.id)">WhatsApp</button>
+                <button v-if="(pur.amt_paid || 0) > 0" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px] text-rose-700" @click="clearPurchasePayment(pur)">Payment hatao</button>
+                <button type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="editPurchase(pur)">Edit</button>
+                <button type="button" class="pp-btn pp-btn-danger !py-0.5 !px-1.5 text-[11px]" @click="deletePurchase(pur)">Delete</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pp-card hidden lg:block">
+        <table class="w-full text-xs text-left">
+          <thead class="bg-slate-50 text-slate-500 text-[10px] uppercase font-semibold">
+            <tr>
+              <th v-if="correctionMode" class="px-1.5 py-1 w-8 text-center">Move</th>
+              <th class="px-1.5 py-1" :class="purchaseSort.thClass('bill_no')" @click="purchaseSort.toggle('bill_no')">Bill{{ purchaseSort.indicator('bill_no') }}</th>
+              <th class="px-1.5 py-1" :class="purchaseSort.thClass('supplier_name')" @click="purchaseSort.toggle('supplier_name')">Supplier{{ purchaseSort.indicator('supplier_name') }}</th>
+              <th class="px-1.5 py-1" :class="purchaseSort.thClass('date')" @click="purchaseSort.toggle('date', 'desc')">Date{{ purchaseSort.indicator('date') }}</th>
+              <th class="px-1.5 py-1 text-right" :class="purchaseSort.thClass('grand_total', 'right')" @click="purchaseSort.toggle('grand_total', 'desc')">Total{{ purchaseSort.indicator('grand_total') }}</th>
+              <th class="px-1.5 py-1 text-right">Baqi</th>
+              <th class="px-1.5 py-1 text-center" :class="purchaseSort.thClass('pay_status', 'center')" @click="purchaseSort.toggle('pay_status')">Status{{ purchaseSort.indicator('pay_status') }}</th>
+              <th class="px-1.5 py-1 text-right">Actions</th>
             </tr>
           </thead>
-          <tbody class="divide-y text-sm">
-            <tr v-for="pur in filteredPurchases" :key="pur.id" class="hover:bg-slate-50/50">
-              <td v-if="correctionMode" class="sticky left-0 z-10 bg-white py-3 px-4 text-center">
-                <input
-                  v-model="selectedPurchaseIds"
-                  type="checkbox"
-                  :value="pur.id"
-                  class="h-4 w-4 rounded text-accent"
-                  :disabled="correctionBusy"
-                  :aria-label="`Select purchase bill ${pur.bill_no}`"
-                />
-              </td>
-              <td class="sticky z-10 bg-white py-3 px-4 font-mono min-w-[7rem]" :class="correctionMode ? 'left-12' : 'left-0'">
-                <div class="flex flex-wrap items-center gap-2">
-                  <span>{{ pur.bill_no }}</span>
-                  <span
-                    v-if="duplicatePurchaseIdSet.has(pur.id)"
-                    class="inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800"
-                  >Duplicate</span>
-                </div>
-              </td>
-              <td class="sticky z-10 bg-white py-3 px-4 min-w-[8rem] shadow-[4px_0_6px_-4px_rgba(15,23,42,0.25)]" :class="correctionMode ? 'left-[10rem]' : 'left-[7rem]'">{{ pur.supplier_name }}</td>
-              <td class="py-3 px-4 font-medium">{{ pur.date }}</td>
-              <td class="py-3 px-4 text-right font-mono">₹{{ n2(pur.sub) }}</td>
-              <td class="py-3 px-4 text-right font-mono">₹{{ n2(pur.total_tax) }}</td>
-              <td class="py-3 px-4 text-right font-mono font-semibold text-slate-800">₹{{ pur.grand_total.toLocaleString('en-IN') }}.00</td>
-              <td class="py-3 px-4 text-right font-mono text-emerald-600">₹{{ n2(pur.amt_paid || 0) }}</td>
-              <td class="py-3 px-4 text-center">
-                <span 
-                  class="pp-badge"
-                  :class="{
-                    'bg-green-100 text-green-800': pur.pay_status === 'PAID',
-                    'bg-amber-100 text-amber-800': pur.pay_status === 'PARTIAL',
-                    'bg-rose-100 text-rose-800': pur.pay_status === 'UNPAID'
-                  }"
-                >
-                  {{ pur.pay_status }}
-                </span>
-              </td>
-              <td class="py-3 px-4 text-center">
-                <div class="flex justify-center gap-2 flex-wrap">
-                  <button
-                    v-if="!purchaseHasDoc[pur.id]"
-                    type="button"
-                    class="pp-btn pp-btn-ghost px-2 py-1 text-xs text-amber-700 border border-amber-200 bg-amber-50"
-                    title="Bill saved but file missing"
-                    :disabled="attachBusy"
-                    @click="openAttachModal(pur)"
-                  >📎 Attach now</button>
-                  <button
-                    v-if="purchaseHasDoc[pur.id]"
-                    type="button"
-                    class="pp-btn pp-btn-ghost px-2 py-1 text-xs"
-                    title="View saved bill file"
-                    @click="openEntityDocument('purchase', pur.id)"
-                  >📎 View</button>
-                  <button
-                    v-if="purchaseHasDoc[pur.id]"
-                    type="button"
-                    class="pp-btn pp-btn-ghost px-2 py-1 text-xs"
-                    title="Original filename & metadata"
-                    @click="showDocInfo(pur)"
-                  >ℹ️</button>
-                  <button
-                    v-if="purchaseHasDoc[pur.id]"
-                    type="button"
-                    class="pp-btn pp-btn-ghost px-2 py-1 text-xs"
-                    title="Download renamed bill file"
-                    @click="downloadEntityDocument('purchase', pur.id)"
-                  >⬇️</button>
-                  <button
-                    v-if="purchaseHasDoc[pur.id]"
-                    type="button"
-                    class="pp-btn pp-btn-ghost px-2 py-1 text-xs"
-                    title="WhatsApp share renamed file"
-                    @click="shareEntityDocumentWhatsApp('purchase', pur.id)"
-                  >📤</button>
-                  <button
-                    v-if="pur.pay_status !== 'PAID'"
-                    @click="payVendorRtgs(pur)"
-                    class="pp-btn pp-btn-ghost px-2 py-1 text-xs"
-                    title="Pay via RTGS"
-                  >🏦 RTGS</button>
-                  <button 
-                    v-if="pur.pay_status !== 'PAID'"
-                    @click="openPaymentModal(pur)" 
-                    class="pp-btn pp-btn-ghost px-2 py-1 text-xs"
-                    title="Log Payment"
-                  >
-                    💳 Pay
-                  </button>
-                  <button
-                    v-if="(pur.amt_paid || 0) > 0"
-                    type="button"
-                    class="pp-btn pp-btn-ghost px-2 py-1 text-xs text-rose-700"
-                    title="Remove recorded payment"
-                    @click="clearPurchasePayment(pur)"
-                  >↩️</button>
-                  <button 
-                    @click="editPurchase(pur)" 
-                    class="pp-btn pp-btn-ghost px-2 py-1 text-xs"
-                    title="Edit Bill"
-                  >
-                    ✏️ Edit
-                  </button>
-                  <button 
-                    @click="deletePurchase(pur)" 
-                    class="pp-btn pp-btn-ghost px-2 py-1 text-xs text-rose-600 hover:bg-rose-50"
-                    title="Delete Bill"
-                  >
-                    🗑️ Del
-                  </button>
-                </div>
-              </td>
-            </tr>
+          <tbody>
             <tr v-if="filteredPurchases.length === 0">
-              <td :colspan="correctionMode ? 10 : 9" class="py-8 text-center text-slate-400">
-                No purchase transactions logged for this firm.
-              </td>
+              <td :colspan="correctionMode ? 8 : 7" class="py-8 text-center text-slate-400">Koi purchase nahi.</td>
             </tr>
+            <template v-for="pur in filteredPurchases" :key="pur.id">
+              <tr
+                class="border-t border-slate-100 hover:bg-slate-50/80"
+                @mouseenter="openPurchaseMenu(pur.id)"
+                @mouseleave="closePurchaseMenu"
+              >
+                <td v-if="correctionMode" class="px-1.5 py-1 text-center">
+                  <input v-model="selectedPurchaseIds" type="checkbox" :value="pur.id" class="h-4 w-4" :disabled="correctionBusy" />
+                </td>
+                <td class="px-1.5 py-1 font-bold text-navy whitespace-nowrap">
+                  {{ pur.bill_no }}
+                  <span v-if="duplicatePurchaseIdSet.has(pur.id)" class="ml-1 text-[9px] px-1 rounded bg-amber-100 text-amber-800">Dup</span>
+                </td>
+                <td class="px-1.5 py-1 max-w-[14rem] truncate" :title="pur.supplier_name">{{ pur.supplier_name }}</td>
+                <td class="px-1.5 py-1 whitespace-nowrap text-slate-500">{{ pur.date }}</td>
+                <td class="px-1.5 py-1 text-right font-semibold whitespace-nowrap">₹{{ n2(pur.grand_total) }}</td>
+                <td class="px-1.5 py-1 text-right font-semibold whitespace-nowrap" :class="purchaseDue(pur) <= 0.01 ? 'text-emerald-700' : 'text-rose-600'">
+                  {{ purchaseDue(pur) <= 0.01 ? '—' : `₹${n2(purchaseDue(pur))}` }}
+                </td>
+                <td class="px-1.5 py-1 text-center">
+                  <span class="pp-badge text-[10px]" :class="pur.pay_status === 'PAID' ? 'bg-green-100 text-green-800' : pur.pay_status === 'PARTIAL' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'">{{ pur.pay_status }}</span>
+                </td>
+                <td class="px-1.5 py-1 text-right">
+                  <div class="flex flex-nowrap items-center justify-end gap-1">
+                    <button v-if="pur.pay_status !== 'PAID'" type="button" title="Pay" class="pp-btn pp-btn-primary !h-6 !w-6 !p-0 text-xs font-bold" @click="openPaymentModal(pur)">₹</button>
+                    <button v-if="!purchaseHasDoc[pur.id]" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="openAttachModal(pur)">Attach</button>
+                    <button v-else type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="openEntityDocument('purchase', pur.id)">File</button>
+                  </div>
+                </td>
+              </tr>
+              <tr @mouseenter="openPurchaseMenu(pur.id)" @mouseleave="closePurchaseMenu">
+                <td :colspan="correctionMode ? 8 : 7" class="p-0">
+                  <div class="hist-fold" :class="{ open: purchaseMenuId === pur.id }">
+                    <div>
+                      <div class="flex flex-wrap justify-end gap-1 bg-slate-50 px-2 py-1">
+                        <button v-if="pur.pay_status !== 'PAID'" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="payVendorRtgs(pur)">RTGS</button>
+                        <button v-if="purchaseHasDoc[pur.id]" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="showDocInfo(pur)">Info</button>
+                        <button v-if="purchaseHasDoc[pur.id]" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="downloadEntityDocument('purchase', pur.id)">Download</button>
+                        <button v-if="purchaseHasDoc[pur.id]" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="shareEntityDocumentWhatsApp('purchase', pur.id)">WhatsApp</button>
+                        <button v-if="(pur.amt_paid || 0) > 0" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px] text-rose-700" @click="clearPurchasePayment(pur)">Payment hatao</button>
+                        <button type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="editPurchase(pur)">Edit</button>
+                        <button type="button" class="pp-btn pp-btn-danger !py-0.5 !px-1.5 text-[11px]" @click="deletePurchase(pur)">Delete</button>
+                      </div>
+                    </div>
+                  </div>
+                </td>
+              </tr>
+            </template>
           </tbody>
         </table>
       </div>
@@ -2983,3 +2986,17 @@ onMounted(async () => {
     </PpModal>
   </div>
 </template>
+
+<style>
+.hist-fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 180ms ease;
+}
+.hist-fold.open {
+  grid-template-rows: 1fr;
+}
+.hist-fold > div {
+  overflow: hidden;
+}
+</style>

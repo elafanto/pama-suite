@@ -269,7 +269,7 @@ onMounted(async () => {
               <div class="text-4xl mb-2">📦</div>No tracked items. Add items &amp; set "Track stock".
             </td>
           </tr>
-          <tr v-for="r in filtered" :key="r.itemId" :class="['border-t border-slate-100', rowCls(r)]">
+          <tr v-for="r in filtered" :key="r.itemId" :class="['group border-t border-slate-100', rowCls(r)]">
             <td class="px-4 py-2.5 font-semibold text-navy">{{ r.name }} <span class="text-slate-400 font-normal text-xs">{{ r.unit }}</span></td>
             <td class="px-4 py-2.5 text-right hidden sm:table-cell text-slate-500 tabular-nums">{{ n(r.opening) }}</td>
             <td class="px-4 py-2.5 text-right hidden md:table-cell text-emerald-600 tabular-nums">+{{ n(r.purchased) }}</td>
@@ -280,9 +280,9 @@ onMounted(async () => {
             <td class="px-4 py-2.5 text-center">
               <span :class="['pp-badge', STATUS_META[r.status].cls]">{{ STATUS_META[r.status].label }}</span>
             </td>
-            <td class="px-4 py-2.5 text-right whitespace-nowrap">
-              <button class="pp-btn pp-btn-ghost !px-2 !py-1 mr-1" @click="openAdjust(r)">Adjust</button>
-              <button class="pp-btn pp-btn-ghost !px-2 !py-1 text-violet-700" @click="openConvertToCapital(r)">→ Capital</button>
+            <td class="px-2 py-1.5 text-right whitespace-nowrap">
+              <button class="pp-btn pp-btn-ghost !px-2 !py-0.5 text-xs" @click="openAdjust(r)">Adjust</button>
+              <button class="pp-btn pp-btn-ghost !px-2 !py-0.5 text-xs text-violet-700 transition-opacity lg:opacity-0 lg:pointer-events-none lg:group-hover:opacity-100 lg:group-hover:pointer-events-auto" @click="openConvertToCapital(r)">Capital</button>
             </td>
           </tr>
         </tbody>

@@ -39,6 +39,11 @@ const registerSide = ref<'sales' | 'purchases'>('sales')
 
 const invoiceStore = useInvoiceStore()
 const partyStore = usePartyStore()
+
+function partyKhataTo(name: string) {
+  const party = partyStore.list.find((row) => !row.is_deleted && row.name.trim().toLowerCase() === name.trim().toLowerCase())
+  return { path: '/accounting', query: { tab: 'partyLedger', ...(party ? { partyId: party.id } : {}) } }
+}
 const itemStore = useItemStore()
 const purchaseStore = usePurchaseStore()
 const accountingStore = useAccountingStore()
@@ -714,23 +719,42 @@ async function convertGstrExcelToJson(ev: Event) {
     </div>
 
     <!-- Outstanding -->
-    <div v-if="tab === 'outstanding'" class="pp-card overflow-x-auto">
-      <div class="flex justify-between items-center p-3 border-b">
-        <span class="font-semibold">Customer Outstanding &amp; Aging</span>
-        <button class="pp-btn pp-btn-primary !py-1.5 !text-xs" @click="exportOutstanding">📥 Export CSV</button>
+    <div v-if="tab === 'outstanding'" class="space-y-2">
+      <div class="flex justify-between items-center px-1">
+        <span class="font-semibold text-sm">Customer Outstanding</span>
+        <button class="pp-btn pp-btn-primary !py-1 !text-xs" @click="exportOutstanding">CSV</button>
       </div>
-      <table class="w-full text-sm">
-        <thead><tr class="border-b bg-slate-50"><th class="text-left p-2">Customer</th><th class="text-right">0-30</th><th class="text-right">31-60</th><th class="text-right">61-90</th><th class="text-right">90+</th><th class="text-right">Total</th><th class="text-right">Bills</th></tr></thead>
-        <tbody>
-          <tr v-for="r in agingRows" :key="r.customer" class="border-b">
-            <td class="p-2 font-medium">{{ r.customer }}</td>
-            <td class="text-right">₹{{ n2(r.d0_30) }}</td><td class="text-right">₹{{ n2(r.d31_60) }}</td>
-            <td class="text-right">₹{{ n2(r.d61_90) }}</td><td class="text-right text-red-600">₹{{ n2(r.d90plus) }}</td>
-            <td class="text-right font-bold">₹{{ n2(r.total) }}</td><td class="text-right">{{ r.billCount }}</td>
-          </tr>
-        </tbody>
-      </table>
-      <p v-if="!agingRows.length" class="p-8 text-center text-green-600">All bills paid 🎉</p>
+      <div class="lg:hidden space-y-2">
+        <RouterLink
+          v-for="r in agingRows"
+          :key="r.customer"
+          class="pp-card p-2 block no-underline text-navy"
+          :to="partyKhataTo(r.customer)"
+        >
+          <div class="flex items-baseline justify-between gap-2">
+            <div class="truncate font-semibold">{{ r.customer }}</div>
+            <div class="shrink-0 font-bold text-rose-700">₹{{ n2(r.total) }}</div>
+          </div>
+          <div class="text-[11px] text-slate-500">{{ r.billCount }} bills · 90+ ₹{{ n2(r.d90plus) }}</div>
+        </RouterLink>
+        <p v-if="!agingRows.length" class="pp-card p-6 text-center text-emerald-700 text-sm">Sab bill paid.</p>
+      </div>
+      <div class="hidden lg:block pp-card overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead><tr class="border-b bg-slate-50"><th class="text-left p-2">Customer</th><th class="text-right">0-30</th><th class="text-right">31-60</th><th class="text-right">61-90</th><th class="text-right">90+</th><th class="text-right">Total</th><th class="text-right">Bills</th></tr></thead>
+          <tbody>
+            <tr v-for="r in agingRows" :key="'d'+r.customer" class="border-b">
+              <td class="p-2 font-medium">
+                <RouterLink class="text-navy no-underline" :to="partyKhataTo(r.customer)">{{ r.customer }}</RouterLink>
+              </td>
+              <td class="text-right">₹{{ n2(r.d0_30) }}</td><td class="text-right">₹{{ n2(r.d31_60) }}</td>
+              <td class="text-right">₹{{ n2(r.d61_90) }}</td><td class="text-right text-red-600">₹{{ n2(r.d90plus) }}</td>
+              <td class="text-right font-bold">₹{{ n2(r.total) }}</td><td class="text-right">{{ r.billCount }}</td>
+            </tr>
+          </tbody>
+        </table>
+        <p v-if="!agingRows.length" class="p-8 text-center text-emerald-700">Sab bill paid.</p>
+      </div>
     </div>
 
     <!-- Cash book -->

@@ -573,7 +573,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="p-4 sm:p-6 max-w-[90rem] mx-auto pb-24 md:pb-8 hide-on-print">
+  <div class="p-4 sm:p-6 max-w-[90rem] mx-auto pb-32 md:pb-8 hide-on-print">
     <button
       type="button"
       class="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-accent mb-3"
@@ -1102,7 +1102,7 @@ onMounted(async () => {
     />
 
     <!-- Mobile sticky bar -->
-    <div class="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 z-30 shadow-lg">
+    <div class="md:hidden fixed bottom-14 inset-x-0 bg-white border-t border-slate-200 z-30 shadow-lg">
       <div class="grid grid-cols-5">
         <button
           type="button"
