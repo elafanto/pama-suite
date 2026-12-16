@@ -18,6 +18,8 @@ import {
   resolvePeriodBounds,
   type SalesPurchasePeriodPreset,
 } from '@/services/salesPurchaseReport'
+import { buildSalesCompare, type SalesGrain } from '@/services/salesCompare'
+import SalesCompareChart from '@/components/SalesCompareChart.vue'
 import { downloadSalesPurchaseExcel } from '@/services/salesPurchaseExcel'
 import { recentActivity } from '@/services/activityLog'
 import { displayGstinForInvoice } from '@/services/invoiceDisplay'
@@ -35,6 +37,7 @@ const gstrJsonChecking = ref(false)
 const salesPreset = ref<SalesPurchasePeriodPreset>('this_fy')
 const salesMonth = ref(new Date().toISOString().slice(0, 7))
 const salesView = ref<'month' | 'year' | 'register'>('month')
+const salesGrain = ref<SalesGrain>('month')
 const registerSide = ref<'sales' | 'purchases'>('sales')
 
 const invoiceStore = useInvoiceStore()
@@ -189,6 +192,10 @@ const salesMonthRows = computed(() => {
     }
   })
 })
+
+const salesCompare = computed(() =>
+  buildSalesCompare(invoiceStore.list, firmStore.activeFirmId, salesGrain.value),
+)
 
 const salesYearRows = computed(() => {
   const s = salesPurchaseSummary.value
@@ -519,6 +526,53 @@ async function convertGstrExcelToJson(ev: Event) {
           <div class="text-sm font-semibold text-slate-700">Recv ₹{{ n2(salesPurchaseSummary.sales.outstanding) }}</div>
           <div class="text-sm font-semibold text-slate-700">Pay ₹{{ n2(salesPurchaseSummary.purchases.outstanding) }}</div>
         </div>
+      </div>
+
+      <div class="pp-card p-3 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-sm font-semibold text-navy">Sales graph</h2>
+          <div class="flex gap-1">
+            <button
+              v-for="g in [
+                ['day', 'Din'],
+                ['week', 'Hafta'],
+                ['month', 'Mahina'],
+                ['year', 'Saal'],
+              ]"
+              :key="g[0]"
+              type="button"
+              class="px-2.5 py-1 rounded-lg text-xs font-semibold"
+              :class="salesGrain === g[0] ? 'bg-navy text-white' : 'bg-slate-100 text-slate-600'"
+              @click="salesGrain = g[0] as SalesGrain"
+            >{{ g[1] }}</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div>
+            <div class="text-[10px] uppercase tracking-wide text-slate-400">{{ salesCompare.currentName }}</div>
+            <div class="text-sm font-bold text-emerald-700">₹{{ n2(salesCompare.currentTotal) }}</div>
+          </div>
+          <div>
+            <div class="text-[10px] uppercase tracking-wide text-slate-400">{{ salesCompare.previousName }}</div>
+            <div class="text-sm font-bold text-slate-700">₹{{ n2(salesCompare.previousTotal) }}</div>
+          </div>
+          <div>
+            <div class="text-[10px] uppercase tracking-wide text-slate-400">Farq</div>
+            <div class="text-sm font-bold" :class="salesCompare.delta >= 0 ? 'text-emerald-700' : 'text-rose-700'">
+              {{ salesCompare.delta >= 0 ? '+' : '' }}₹{{ n2(salesCompare.delta) }}
+            </div>
+            <div class="text-[11px]" :class="salesCompare.delta >= 0 ? 'text-emerald-700' : 'text-rose-700'">
+              {{ salesCompare.deltaPct === null ? 'pichhla 0' : `${salesCompare.deltaPct > 0 ? '+' : ''}${salesCompare.deltaPct}%` }}
+            </div>
+          </div>
+        </div>
+        <p class="text-[11px] leading-snug text-slate-500">{{ salesCompare.title }}</p>
+        <SalesCompareChart
+          :points="salesCompare.points"
+          :grouped="salesCompare.grouped"
+          :current-name="salesCompare.currentName"
+          :previous-name="salesCompare.previousName"
+        />
       </div>
 
       <div class="flex flex-wrap gap-1">
