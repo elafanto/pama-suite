@@ -75,6 +75,14 @@ export function formatBillNo(
   }
 }
 
+/** Last number in a bill no, ignoring prefix and financial year. PAMA/25-26/0010 → 10. */
+export function lastBillSerial(billNo: string): number {
+  const parts = String(billNo || '').match(/\d+/g)
+  if (!parts?.length) return -1
+  const n = parseInt(parts[parts.length - 1], 10)
+  return Number.isFinite(n) ? n : -1
+}
+
 function buildBillNoRegex(firm: Pick<Firm, 'prefix' | 'bill_no_format'>): RegExp {
   const p = escapeRegex(firmPrefix(firm))
   const fmt = normalizeBillNoFormat(firm.bill_no_format)

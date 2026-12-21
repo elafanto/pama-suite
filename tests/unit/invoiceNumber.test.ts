@@ -15,6 +15,7 @@ import {
   peekDebitNoteNo,
   peekDocNo,
   indianFYShort,
+  lastBillSerial,
 } from '@/services/invoiceNumber'
 
 const firm = (over: Partial<Firm> = {}): Firm =>
@@ -148,5 +149,15 @@ describe('credit / debit note numbering', () => {
     const f = firm({ cn_prefix: 'CRN', next_cn_no: 5, dn_prefix: 'DBN', next_dn_no: 2 })
     expect(peekCreditNoteNo(f, [])).toBe('CRN-0005')
     expect(peekDebitNoteNo(f, [])).toBe('DBN-0002')
+  })
+})
+
+describe('lastBillSerial', () => {
+  it('uses the last number and ignores the financial year', () => {
+    expect(lastBillSerial('PAMA/24-25/0099')).toBe(99)
+    expect(lastBillSerial('PAMA/25-26/0001')).toBe(1)
+    expect(lastBillSerial('PAMA-0010')).toBe(10)
+    expect(lastBillSerial('PAMA-2')).toBe(2)
+    expect(lastBillSerial('CN/25-26/0003')).toBe(3)
   })
 })

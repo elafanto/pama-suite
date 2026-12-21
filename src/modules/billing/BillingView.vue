@@ -25,7 +25,7 @@ import { downloadInvoicePdf, bulkDownloadInvoicePdf, INVOICE_PDF_COPY_OPTIONS, t
 import { downloadReceiptPdf } from '@/services/receiptPdf'
 import { resolveFirmSignature } from '@/services/firmSignature'
 import { resolveLivePartyDetails, resolveLiveShipDetails, type PartyLookup } from '@/services/invoiceDisplay'
-import { peekDocNo } from '@/services/invoiceNumber'
+import { peekDocNo, lastBillSerial } from '@/services/invoiceNumber'
 import {
   DOC_TYPE_OPTIONS,
   docKind,
@@ -1584,7 +1584,7 @@ type SalesSortKey = 'date' | 'bill_no' | 'party_name' | 'grand_total' | 'amt_pai
 const salesSort = useTableSort<SalesSortKey>('date', 'desc')
 const filteredInvoices = salesSort.sortedFrom(filteredInvoicesBase, {
   date: (r) => r.date,
-  bill_no: (r) => r.bill_no,
+  bill_no: (r) => lastBillSerial(r.bill_no),
   party_name: (r) => r.party_name,
   grand_total: (r) => r.grand_total,
   amt_paid: (r) => (hidesBillReceivable(r) ? 0 : r.amt_paid || 0),
@@ -2696,7 +2696,7 @@ onMounted(async () => {
                   @change="toggleHistorySelectAll"
                 />
               </th>
-              <th class="bg-slate-50 px-1.5 py-1" :class="salesSort.thClass('bill_no')" @click="salesSort.toggle('bill_no')">Bill{{ salesSort.indicator('bill_no') }}</th>
+              <th class="bg-slate-50 px-1.5 py-1" :class="salesSort.thClass('bill_no')" @click="salesSort.toggle('bill_no', 'desc')">Bill{{ salesSort.indicator('bill_no') }}</th>
               <th class="bg-slate-50 px-1.5 py-1" :class="salesSort.thClass('party_name')" @click="salesSort.toggle('party_name')">Party{{ salesSort.indicator('party_name') }}</th>
               <th class="px-1.5 py-1" :class="salesSort.thClass('date')" @click="salesSort.toggle('date', 'desc')">Date{{ salesSort.indicator('date') }}</th>
               <th class="px-1.5 py-1" :class="salesSort.thClass('grand_total', 'right')" @click="salesSort.toggle('grand_total', 'desc')">Total{{ salesSort.indicator('grand_total') }}</th>
