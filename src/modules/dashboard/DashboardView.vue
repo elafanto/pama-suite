@@ -14,6 +14,7 @@ import { listItemStockMovements } from '@/services/inventoryLedger'
 import { computeStock, stockSummary } from '@/services/stock'
 import type { Invoice, ItemStockMovement } from '@/types/models'
 import DashboardTodoPanel from './DashboardTodoPanel.vue'
+import DashboardSalesPeek from './DashboardSalesPeek.vue'
 
 const invoiceStore = useInvoiceStore()
 const purchaseStore = usePurchaseStore()
@@ -192,6 +193,8 @@ function moneyClass(n: number, base = 'text-2xl') {
         </RouterLink>
       </div>
     </div>
+
+    <DashboardSalesPeek />
 
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
       <button type="button" class="pp-card p-4 text-left border-l-4 border-red-400" @click="toggleDash('due')">
