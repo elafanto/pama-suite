@@ -6,10 +6,24 @@ import {
   isHostedDeploy,
   saveSupabaseKeys,
 } from '@/services/supabase'
+import { normalizeRole, effectiveRole, type AppRole } from '@/services/access'
+
+function readPreview(): AppRole | null {
+  const raw = localStorage.getItem('pama_role_preview')
+  if (raw === 'clerk' || raw === 'accountant') return raw
+  return null
+}
+
+function rememberCloudRole(next: AppRole) {
+  localStorage.setItem('pama_cloud_role', next)
+}
 
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<{ id: string; email: string } | null>(null)
   const orgId = ref<string | null>(localStorage.getItem('pama_org_id'))
+  const role = ref<AppRole>(normalizeRole(localStorage.getItem('pama_cloud_role')))
+  const previewRole = ref<AppRole | null>(readPreview())
+  const members = ref<{ email: string; role: string }[]>([])
   const loading = ref(false)
   const initialized = ref(false)
   const error = ref('')
@@ -25,6 +39,7 @@ export const useAuthStore = defineStore('auth', () => {
   })
   const isLoggedIn = computed(() => !!user.value)
   const canSync = computed(() => isConfigured.value && !!user.value && !!orgId.value)
+  const screenRole = computed(() => (isLoggedIn.value ? effectiveRole(role.value, previewRole.value) : 'owner'))
 
   async function applySupabaseKeys(url: string, anon: string): Promise<boolean> {
     if (!url.trim() || !anon.trim()) {
@@ -143,6 +158,14 @@ export const useAuthStore = defineStore('auth', () => {
     if (prof?.org_id) {
       orgId.value = prof.org_id
       localStorage.setItem('pama_org_id', prof.org_id)
+      const { data: member } = await sb
+        .from('org_members')
+        .select('role')
+        .eq('user_id', user.value.id)
+        .eq('org_id', prof.org_id)
+        .maybeSingle()
+      role.value = normalizeRole(member?.role)
+      rememberCloudRole(role.value)
       return true
     }
 
@@ -155,6 +178,8 @@ export const useAuthStore = defineStore('auth', () => {
     if (!bootErr && bootId) {
       orgId.value = bootId as string
       localStorage.setItem('pama_org_id', bootId as string)
+      role.value = 'owner'
+      rememberCloudRole('owner')
       return true
     }
 
@@ -227,12 +252,47 @@ export const useAuthStore = defineStore('auth', () => {
     await sb?.auth.signOut()
     user.value = null
     orgId.value = null
+    role.value = 'owner'
+    previewRole.value = null
+    members.value = []
     statusMessage.value = 'Signed out'
     localStorage.removeItem('pama_org_id')
+    localStorage.removeItem('pama_cloud_role')
+    localStorage.removeItem('pama_role_preview')
+  }
+
+  function setPreview(next: AppRole | null) {
+    if (role.value !== 'owner') return
+    previewRole.value = next && next !== 'owner' ? next : null
+    if (previewRole.value) localStorage.setItem('pama_role_preview', previewRole.value)
+    else localStorage.removeItem('pama_role_preview')
+  }
+
+  async function setMemberRole(email: string, next: AppRole): Promise<string> {
+    const sb = getSupabase()
+    if (!sb) return 'Pehle cloud connect karein'
+    const { data, error: err } = await sb.rpc('set_org_member_role', {
+      member_email: email.trim(),
+      new_role: next,
+    })
+    if (err) return err.message
+    await loadMembers()
+    return `Role save ho gaya: ${data || next}`
+  }
+
+  async function loadMembers() {
+    const sb = getSupabase()
+    if (!sb || role.value !== 'owner') {
+      members.value = []
+      return
+    }
+    const { data, error: err } = await sb.rpc('list_org_members')
+    if (err) return
+    members.value = (data || []) as { email: string; role: string }[]
   }
 
   return {
-    user, orgId, loading, initialized, error, orgSetupError, statusMessage, isConfigured, isLoggedIn, canSync, syncBlockReason,
-    init, signIn, signUp, signOut, applySupabaseKeys, ensureOrgSetup,
+    user, orgId, role, previewRole, screenRole, members, loading, initialized, error, orgSetupError, statusMessage, isConfigured, isLoggedIn, canSync, syncBlockReason,
+    init, signIn, signUp, signOut, applySupabaseKeys, ensureOrgSetup, setPreview, setMemberRole, loadMembers,
   }
 })

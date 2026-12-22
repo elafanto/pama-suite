@@ -39,7 +39,8 @@ export const LEGACY_INVOICE_TERMS_V2 = [
   '3. Subject to the exclusive jurisdiction of the courts at Kashipur.',
 ].join('\n')
 
-/** True when stored firm terms should be replaced with the current default. */
+/** Used on the bill when the party has no payment days saved. */
+export const DEFAULT_PAYMENT_DAYS = 7
 export function shouldUpgradeInvoiceTerms(terms: string | null | undefined): boolean {
   const t = String(terms || '').trim()
   if (!t) return true
@@ -68,7 +69,7 @@ export function normalizePaymentDays(value: unknown): number | null {
 
 /**
  * Fill payment-days placeholders in firm terms (or default T&C).
- * Supports `{{payment_days}}`, `{{days}}`, and `within ______ days`.
+ * Missing days become 7 so the clause never prints a blank.
  */
 export function resolveInvoiceTerms(opts: {
   firmTerms?: string | null
@@ -77,7 +78,7 @@ export function resolveInvoiceTerms(opts: {
   const raw = String(opts.firmTerms || '').trim()
   const template = shouldUpgradeInvoiceTerms(raw) ? DEFAULT_INVOICE_TERMS : raw || DEFAULT_INVOICE_TERMS
   const daysNum = normalizePaymentDays(opts.paymentDays)
-  const days = daysNum == null ? '______' : String(daysNum)
+  const days = String(daysNum == null ? DEFAULT_PAYMENT_DAYS : daysNum)
 
   return template
     .replace(/\{\{\s*payment_days\s*\}\}/gi, days)

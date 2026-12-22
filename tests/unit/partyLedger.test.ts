@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { allocateCustomerReceipt } from '@/services/partyPaymentAllocation'
-import { buildPartyLedger, resolvePaymentLedgerDate, resolvePaymentLedgerAmount } from '@/services/partyLedger'
+import { buildPartyLedger, debtorControlGap, resolvePaymentLedgerDate, resolvePaymentLedgerAmount } from '@/services/partyLedger'
 import type { Invoice, PartyAdvance, Purchase, Voucher } from '@/types/models'
 
 const firmId = 'firm-1'
@@ -151,7 +151,10 @@ describe('party ledger lump sum allocation', () => {
     })
 
     // No receipt voucher: do not invent a credit in August.
+    // Closing still carries July, so balance is not zero just because this month is empty.
     expect(aug.rows).toHaveLength(0)
+    expect(aug.totals.balance).toBe(230633)
+    expect(aug.totals.outstanding).toBe(230633)
     expect(aug.warnings.some((w) => w.includes('INV-0018'))).toBe(true)
   })
 
@@ -385,5 +388,54 @@ describe('party ledger open advances vs outstanding', () => {
     expect(result.rows.some((r) => r.id === 'v-live:paid')).toBe(true)
     expect(result.totals.credit).toBe(100)
     expect(result.warnings.some((w) => w.includes('INV-L'))).toBe(false)
+  })
+})
+
+describe('party ledger closing is not the last visible row', () => {
+  it('keeps old dues in the closing when this month has no rows', () => {
+    const result = buildPartyLedger(
+      [invoice({ id: 'old', bill_no: 'OLD-1', date: '2026-07-01', grand_total: 10000 })],
+      [],
+      { firmId, mode: 'customer', partyId, from: '2026-12-01', to: '2026-12-22' },
+    )
+    expect(result.rows).toHaveLength(0)
+    expect(result.totals.balance).toBe(10000)
+    expect(result.totals.outstanding).toBe(10000)
+  })
+
+  it('sums every customer, instead of keeping only the last party', () => {
+    const vouchers = [{
+      id: 'v-beta',
+      firm_id: firmId,
+      ref_id: 'b_PAY',
+      type: 'RECEIPT',
+      date: '2026-12-05',
+      is_deleted: false,
+      updated_at: '',
+      entries: [{ accountId: 'bank', accountName: 'Bank Account', debit: 500, credit: 0 }],
+    }] as Voucher[]
+    const invoices = [
+      invoice({ id: 'a', bill_no: 'A-1', date: '2026-07-01', grand_total: 10000, party_id: 'p1', party_name: 'Alpha' }),
+      invoice({ id: 'b', bill_no: 'B-1', date: '2026-07-02', grand_total: 2500, party_id: 'p2', party_name: 'Beta' }),
+    ]
+    const result = buildPartyLedger(invoices, [], {
+      firmId,
+      mode: 'customer',
+      from: '2026-12-01',
+      to: '2026-12-22',
+    }, vouchers)
+
+    expect(result.rows).toHaveLength(1)
+    expect(result.totals.balance).toBe(12000)
+    expect(result.totals.outstanding).toBe(12000)
+    expect(result.closings).toHaveLength(2)
+  })
+})
+
+describe('sundry debtors control gap', () => {
+  it('ties the account to the khata after opening and open advances', () => {
+    expect(debtorControlGap({ glNet: 6000, opening: 0, khataBalance: 5000, openAdvances: 1000 })).toBe(0)
+    expect(debtorControlGap({ glNet: 12000, opening: 2000, khataBalance: 10000, openAdvances: 0 })).toBe(0)
+    expect(debtorControlGap({ glNet: 0, opening: 0, khataBalance: 10000, openAdvances: 0 })).toBe(-10000)
   })
 })

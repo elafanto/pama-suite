@@ -1,6 +1,7 @@
 import { db } from '@/data/db'
 import { nowISO } from '@/data/util'
 import { getSupabase } from '@/services/supabase'
+import { cloudRoleAllowsPayroll } from '@/services/access'
 import { reloadAllStores } from '@/services/reloadStores'
 import { useAuthStore } from '@/stores/auth'
 import { resolveNextSequence } from '@/services/invoiceNumber'
@@ -71,6 +72,11 @@ const TABLE_MAP: Record<SyncTable, string> = {
 }
 
 const PAYROLL_SYNC_TABLES: SyncTable[] = ['staff', 'staff_advances', 'payroll_runs']
+
+function syncTables(tables: SyncTable[]): SyncTable[] {
+  if (cloudRoleAllowsPayroll()) return tables
+  return tables.filter((name) => !PAYROLL_SYNC_TABLES.includes(name))
+}
 
 const PAYLOAD_TABLES: SyncTable[] = [
   'invoices',
@@ -391,7 +397,7 @@ export async function pushPayrollDirtyToCloud(): Promise<{ ok: boolean; pushed: 
   const orgId = auth.orgId
   const cloudUpdatedAt = nowISO()
 
-  for (const localName of PAYROLL_SYNC_TABLES) {
+  for (const localName of syncTables(PAYROLL_SYNC_TABLES)) {
     const remoteName = TABLE_MAP[localName]
     const table = (db as any)[localName]
     if (!table) continue
@@ -442,6 +448,7 @@ export async function pushDirtyToCloud(): Promise<{ ok: boolean; pushed: number;
   const cloudUpdatedAt = nowISO()
 
   for (const [localName, remoteName] of Object.entries(TABLE_MAP) as [SyncTable, string][]) {
+    if (!cloudRoleAllowsPayroll() && PAYROLL_SYNC_TABLES.includes(localName)) continue
     const table = (db as any)[localName]
     if (!table) continue
     const dirty = await table.filter((r: any) => r._dirty === true).toArray()
@@ -482,6 +489,7 @@ export async function pushAllToCloud(): Promise<{ ok: boolean; pushed: number; e
   const cloudUpdatedAt = nowISO()
 
   for (const [localName, remoteName] of Object.entries(TABLE_MAP) as [SyncTable, string][]) {
+    if (!cloudRoleAllowsPayroll() && PAYROLL_SYNC_TABLES.includes(localName)) continue
     const table = (db as any)[localName]
     if (!table) continue
     const rows = await table.toArray()
@@ -656,7 +664,7 @@ export async function pullFromCloud(since?: string): Promise<{ ok: boolean; pull
       await merge('items', db.items, item)
     }
 
-    for (const name of PAYLOAD_TABLES) {
+    for (const name of syncTables(PAYLOAD_TABLES)) {
       let rows: any[]
       try {
         rows = await fetchAllOrgRows(

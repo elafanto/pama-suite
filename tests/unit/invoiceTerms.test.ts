@@ -35,9 +35,10 @@ describe('resolveInvoiceTerms', () => {
     expect(text).not.toContain('Goods remain our property')
   })
 
-  it('keeps blank underline when payment days missing', () => {
+  it('uses 7 days when payment days are missing', () => {
     const text = resolveInvoiceTerms({ paymentDays: null })
-    expect(text).toContain('Payment is due within ______ days from the date of invoice.')
+    expect(text).toContain('Payment is due within 7 days from the date of invoice.')
+    expect(text).not.toContain('______')
   })
 
   it('fills {{payment_days}} in custom firm template', () => {

@@ -2,6 +2,7 @@
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useFirmStore } from '@/stores/firm'
+import { useAuthStore } from '@/stores/auth'
 import { usePartyStore, type NewParty } from '@/stores/parties'
 import { useItemStore, type NewItem } from '@/stores/items'
 import { useInvoiceStore } from '@/stores/invoices'
@@ -55,7 +56,7 @@ import { periodLabelYm, salesMonthLockMessage, salesPeriodFromDate } from '@/ser
 import { isInvoiceActive, isInvoiceCancelled } from '@/services/invoiceStatus'
 import { normalizePartyName } from '@/services/partyPaymentAllocation'
 import { computeInvoiceTotals, inferInvoiceDiscountMode, type InvoiceDiscountMode } from '@/services/invoiceTotals'
-import { resolveInvoiceTerms, normalizePaymentDays } from '@/services/invoiceTerms'
+import { resolveInvoiceTerms, normalizePaymentDays, DEFAULT_PAYMENT_DAYS } from '@/services/invoiceTerms'
 import {
   allocateCustomerReceipt,
   allocationAppliedTotal,
@@ -71,6 +72,7 @@ import { uid } from '@/data/util'
 
 // Stores
 const firmStore = useFirmStore()
+const auth = useAuthStore()
 const partyStore = usePartyStore()
 
 function findPartyByName(name: string) {
@@ -804,7 +806,21 @@ const formGstKind = computed({
 })
 const formIsIntra = computed(() => !isInterstateGst(form.gst_type))
 
-/** Live party payment days → Terms clause “within X days”. */
+const formPartyDaysMissing = computed(() => {
+  const party = formSelectedParty.value
+  if (!party) return false
+  return normalizePaymentDays(party.payment_days) == null
+})
+
+watch(
+  () => formSelectedParty.value?.id,
+  (id, prev) => {
+    if (!id || id === prev) return
+    const party = formSelectedParty.value
+    if (!party || normalizePaymentDays(party.payment_days) != null) return
+    alert(`${party.name} par due days nahi likhe.\n\nBill terms mein ${DEFAULT_PAYMENT_DAYS} days laga diya. Party me sahi din bhar do.`)
+  },
+)
 const formInvoiceTerms = computed(() => {
   const live = form.party_id
     ? partyStore.list.find((p) => !p.is_deleted && p.id === form.party_id)
@@ -1229,9 +1245,13 @@ async function bulkDownloadPDF() {
   const selected = invoiceStore.list.filter((b) => selectedHistoryIds.value.includes(b.id))
   if (!selected.length) return alert('Selected bills nahi mile')
   try {
-    const n = await bulkDownloadInvoicePdf(selected, firm, partyLookup, bulkPdfCopy.value)
+    const result = await bulkDownloadInvoicePdf(selected, firm, partyLookup, bulkPdfCopy.value)
     const copyLabel = INVOICE_PDF_COPY_OPTIONS.find((o) => o.value === bulkPdfCopy.value)?.label || 'Office copy'
-    alert(`${n} ${copyLabel} PDF download ho gaye`)
+    const missing = result.missingPaymentDays
+    const extra = missing.length
+      ? `\n\nIn parties par due days nahi. Terms mein ${DEFAULT_PAYMENT_DAYS} days laga diya:\n${missing.join('\n')}`
+      : ''
+    alert(`${result.count} ${copyLabel} PDF download ho gaye${extra}`)
   } catch (e: any) {
     alert('Bulk PDF failed: ' + (e?.message || 'unknown error'))
   }
@@ -2488,8 +2508,9 @@ onMounted(async () => {
               </select>
               <p class="text-[11px] text-slate-500 mt-1 leading-snug">
                 Sirf bill pe print hota hai. Paisa Record Payment se record karo — status yahan se nahi badlega.
-                <span v-if="formSelectedParty">
-                  Terms: payment within {{ formSelectedParty.payment_days ?? '______' }} days.
+                <span v-if="formSelectedParty" :class="formPartyDaysMissing ? 'text-rose-700 font-semibold' : ''">
+                  Terms: payment within {{ formPartyDaysMissing ? DEFAULT_PAYMENT_DAYS : formSelectedParty.payment_days }} days.
+                  <template v-if="formPartyDaysMissing"> Due days party par nahi — 7 default.</template>
                 </span>
               </p>
             </div>
@@ -2675,8 +2696,8 @@ onMounted(async () => {
                 <button v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px]" @click="createNoteFromHistory(inv, 'DEBIT_NOTE'); dangerMenuId = null">Debit note</button>
                 <button v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv) && (inv.amt_paid || 0) > 0" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px] text-rose-700" @click="clearInvoicePayment(inv); dangerMenuId = null">Payment hatao</button>
                 <button v-if="isInvoiceCancelled(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px]" @click="openUncancelModal(inv)">Un-cancel</button>
-                <button v-if="isInvoiceActive(inv)" type="button" class="pp-btn pp-btn-danger !py-0.5 text-[11px] disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="cancelInvoice(inv)">Cancel</button>
-                <button type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px] text-red-700 disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="openHardDeleteModal(inv)">Hard delete</button>
+                <button v-if="isInvoiceActive(inv) && auth.screenRole === 'owner'" type="button" class="pp-btn pp-btn-danger !py-0.5 text-[11px] disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="cancelInvoice(inv)">Cancel</button>
+                <button v-if="auth.screenRole === 'owner'" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px] text-red-700 disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="openHardDeleteModal(inv)">Hard delete</button>
               </div>
             </div>
           </div>
@@ -2794,8 +2815,8 @@ onMounted(async () => {
                       <button v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="createNoteFromHistory(inv, 'DEBIT_NOTE'); dangerMenuId = null">Debit note</button>
                       <button v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv) && (inv.amt_paid || 0) > 0" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px] text-rose-700" @click="clearInvoicePayment(inv); dangerMenuId = null">Payment hatao</button>
                       <button v-if="isInvoiceCancelled(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="openUncancelModal(inv)">Un-cancel</button>
-                      <button v-if="isInvoiceActive(inv)" type="button" class="pp-btn pp-btn-danger !py-0.5 !px-1.5 text-[11px] disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="cancelInvoice(inv)">Cancel</button>
-                      <button type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px] text-red-700 disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="openHardDeleteModal(inv)">Hard delete</button>
+                      <button v-if="isInvoiceActive(inv) && auth.screenRole === 'owner'" type="button" class="pp-btn pp-btn-danger !py-0.5 !px-1.5 text-[11px] disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="cancelInvoice(inv)">Cancel</button>
+                      <button v-if="auth.screenRole === 'owner'" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px] text-red-700 disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="openHardDeleteModal(inv)">Hard delete</button>
                     </div>
                   </div>
                 </div>

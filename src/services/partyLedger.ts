@@ -61,13 +61,25 @@ export interface PartyLedgerTotals {
   payable: number
   paid: number
   outstanding: number
+  /** amt_paid on bills that have no receipt/payment voucher. Not treated as a credit. */
+  unvouchered: number
   rows: number
   documents: number
+}
+
+export interface PartyLedgerClosing {
+  partyId: string | null
+  partyName: string
+  mode: Exclude<PartyLedgerMode, 'both'>
+  balance: number
+  outstanding: number
 }
 
 export interface PartyLedgerResult {
   rows: PartyLedgerRow[]
   totals: PartyLedgerTotals
+  /** One closing per party, as of the To date. Not the last visible row. */
+  closings: PartyLedgerClosing[]
   /** Bills marked paid in the bill, with no receipt/payment voucher. Not posted as credit. */
   warnings: string[]
 }
@@ -242,8 +254,19 @@ function inAmountRange(amount: number, outstanding: number, filters: PartyLedger
   return true
 }
 
-function shouldComputeBalance(filters: PartyLedgerFilters) {
-  return filters.mode !== 'both' || Boolean(filters.partyId || filters.partyName)
+function statementAsOf(filters: PartyLedgerFilters) {
+  if (filters.month) return `${filters.month}-31`
+  return filters.to || ''
+}
+
+/** What Sundry Debtors (GL) still cannot explain after khata, opening, and open advances. 0 means they tie. */
+export function debtorControlGap(opts: {
+  glNet: number
+  opening: number
+  khataBalance: number
+  openAdvances: number
+}) {
+  return round2(opts.glNet - (opts.khataBalance + opts.opening + opts.openAdvances))
 }
 
 function partyGroupKey(row: Omit<PartyLedgerRow, 'balance'>) {
@@ -326,24 +349,17 @@ function applyRowToFifo(fifo: FifoAllocState, row: Pick<PartyLedgerRow, 'id' | '
 
 function enrichRowsWithBalanceAndOutstanding(
   rows: Omit<PartyLedgerRow, 'balance'>[],
-  filters: PartyLedgerFilters,
 ): PartyLedgerRow[] {
-  const computeBalance = shouldComputeBalance(filters)
   const balanceByGroup = new Map<string, number>()
   const fifoByGroup = new Map<string, FifoAllocState>()
 
   const walked = rows.map((row) => {
     const groupKey = partyGroupKey(row)
-    let balance: number | null = null
-
-    if (computeBalance) {
-      const prev = balanceByGroup.get(groupKey) || 0
-      const next = row.mode === 'customer'
-        ? round2(prev + row.debit - row.credit)
-        : round2(prev + row.credit - row.debit)
-      balanceByGroup.set(groupKey, next)
-      balance = next
-    }
+    const prev = balanceByGroup.get(groupKey) || 0
+    const next = row.mode === 'customer'
+      ? round2(prev + row.debit - row.credit)
+      : round2(prev + row.credit - row.debit)
+    balanceByGroup.set(groupKey, next)
 
     if (!fifoByGroup.has(groupKey)) fifoByGroup.set(groupKey, createFifoState())
     const fifo = fifoByGroup.get(groupKey)!
@@ -365,12 +381,43 @@ function enrichRowsWithBalanceAndOutstanding(
     }
     // Advance rows keep remaining-as-outstanding from build; they still feed FIFO above.
 
-    return { ...row, balance, outstanding, payStatus }
+    return { ...row, balance: next, outstanding, payStatus }
   })
 
   // Historical status: use running FIFO after each row (Tally/Zoho style).
   // Do not overwrite earlier bills with final outstanding.
   return walked
+}
+
+/** Closing is each party's last balance on or before To — summed. An empty month does not become zero. */
+function groupClosings(rows: PartyLedgerRow[], filters: PartyLedgerFilters): PartyLedgerClosing[] {
+  const asOf = statementAsOf(filters)
+  const last = new Map<string, PartyLedgerRow>()
+  const fifoByGroup = new Map<string, FifoAllocState>()
+  const order: string[] = []
+
+  for (const row of rows) {
+    const key = partyGroupKey(row)
+    if (!fifoByGroup.has(key)) {
+      fifoByGroup.set(key, createFifoState())
+      order.push(key)
+    }
+    applyRowToFifo(fifoByGroup.get(key)!, row)
+    if (asOf && row.date > asOf) continue
+    last.set(key, row)
+  }
+
+  return order.map((key) => {
+    const row = last.get(key)
+    const sample = row || rows.find((r) => partyGroupKey(r) === key)!
+    return {
+      partyId: sample.partyId,
+      partyName: sample.partyName,
+      mode: sample.mode,
+      balance: row?.balance ?? 0,
+      outstanding: round2(partyOutstandingFromFifo(fifoByGroup.get(key)!)),
+    }
+  })
 }
 
 function voucherBankCash(v: Voucher, mode: 'customer' | 'vendor') {
@@ -626,6 +673,7 @@ export function buildPartyLedger(
   }
 
   const warnings: string[] = []
+  let unvouchered = 0
   for (const adv of advances) {
     if (adv.firm_id !== filters.firmId || adv.is_deleted || adv.status === 'reversed') continue
     for (const app of adv.applications || []) {
@@ -635,6 +683,7 @@ export function buildPartyLedger(
     }
   }
   const warnUnvouchered = (label: string, billNo: string, paid: number) => {
+    unvouchered = round2(unvouchered + paid)
     warnings.push(`${label} ${billNo}: ₹${paid.toLocaleString('en-IN')} bill par paid hai, lekin voucher nahi. Repair Payments se banao. Yeh paisa credit mat samjho.`)
   }
 
@@ -722,14 +771,14 @@ export function buildPartyLedger(
   }
 
   const sorted = entries.sort(compareLedgerRows)
-  const enriched = enrichRowsWithBalanceAndOutstanding(sorted, filters)
+  const enriched = enrichRowsWithBalanceAndOutstanding(sorted)
   const rows = enriched.filter((row) => inDateRange(row.date, filters))
+  const closings = groupClosings(enriched, filters)
 
   const totals = rows.reduce<PartyLedgerTotals>(
     (acc, row) => {
       acc.debit = round2(acc.debit + row.debit)
       acc.credit = round2(acc.credit + row.credit)
-      if (row.balance != null) acc.balance = row.balance
       if (row.mode === 'customer' && row.id.endsWith(':bill') && row.debit > 0) acc.billed = round2(acc.billed + row.debit)
       if (row.mode === 'customer' && row.type.includes('Receipt')) acc.received = round2(acc.received + row.credit)
       if (row.mode === 'customer' && row.type === 'Write-off') acc.received = round2(acc.received + row.credit)
@@ -743,32 +792,23 @@ export function buildPartyLedger(
     {
       debit: 0,
       credit: 0,
-      balance: shouldComputeBalance(filters) ? 0 : null,
+      balance: 0,
       billed: 0,
       received: 0,
       payable: 0,
       paid: 0,
       outstanding: 0,
+      unvouchered: 0,
       rows: 0,
       documents: seenDocs.size,
     },
   )
 
-  if (shouldComputeBalance(filters)) {
-    const fifoByGroup = new Map<string, FifoAllocState>()
-    for (const row of enriched) {
-      const groupKey = partyGroupKey(row)
-      if (!fifoByGroup.has(groupKey)) fifoByGroup.set(groupKey, createFifoState())
-      applyRowToFifo(fifoByGroup.get(groupKey)!, row)
-    }
-    totals.outstanding = round2(
-      [...fifoByGroup.values()].reduce((sum, state) => sum + partyOutstandingFromFifo(state), 0),
-    )
-  } else {
-    totals.outstanding = round2(enriched.reduce((sum, row) => sum + (row.id.endsWith(':bill') ? row.outstanding : 0), 0))
-  }
+  totals.balance = round2(closings.reduce((sum, row) => sum + row.balance, 0))
+  totals.outstanding = round2(closings.reduce((sum, row) => sum + row.outstanding, 0))
+  totals.unvouchered = unvouchered
 
-  return { rows, totals, warnings }
+  return { rows, totals, warnings, closings }
 }
 
 export function partyLedgerOptions(

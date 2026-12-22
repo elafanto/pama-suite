@@ -1,4 +1,6 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { canOpenPath } from '@/services/access'
+import { useAuthStore } from '@/stores/auth'
 
 const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/dashboard' },
@@ -52,3 +54,11 @@ const GROUP_ORDER = ['Overview', 'Sales & Purchase', 'Inventory & Masters', 'Too
 export const navGroups: { label: string; items: NavItem[] }[] = GROUP_ORDER
   .map((label) => ({ label, items: navItems.filter((i) => i.group === label) }))
   .filter((g) => g.items.length > 0)
+
+router.beforeEach((to) => {
+  if (to.path === '/login') return true
+  const auth = useAuthStore()
+  if (!auth.isLoggedIn) return true
+  if (canOpenPath(auth.role, auth.previewRole, to.path)) return true
+  return auth.screenRole === 'accountant' ? '/accounting' : '/billing'
+})

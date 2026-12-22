@@ -9,6 +9,7 @@ import { isInvoiceActive } from '@/services/invoiceStatus'
 import { hidesBillReceivable } from '@/services/invoiceDoc'
 import type { Party, PartyRole } from '@/types/models'
 import { validateGstinForForm, formatGstin } from '@/services/gst'
+import { normalizePaymentDays } from '@/services/invoiceTerms'
 import { fetchIfscDetails, findPartyBankDetails, isValidIfsc, toUpperTrim } from '@/services/partyLookup'
 import type { PartyMergeField, PartyMergePreview } from '@/services/partyMerge'
 
@@ -240,6 +241,10 @@ function conflictLabel(field: PartyMergeField) {
   return field.replace(/_/g, ' ').toUpperCase()
 }
 
+function partyMissingDueDays(p: Party) {
+  return normalizePaymentDays(p.payment_days) == null
+}
+
 function n2(n: number) {
   return (n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })
 }
@@ -289,6 +294,10 @@ onMounted(async () => {
       <span class="ml-auto self-center text-sm text-slate-400">{{ filtered.length }} parties</span>
     </div>
 
+    <p v-if="filtered.some(partyMissingDueDays)" class="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+      {{ filtered.filter(partyMissingDueDays).length }} parties par due days nahi. Unke bill terms mein 7 days lagega. Party edit karke sahi din likho.
+    </p>
+
     <div v-if="filtered.length === 0" class="pp-card p-10 text-center text-slate-400">
       No parties yet. Click “Add Party”.
     </div>
@@ -306,6 +315,7 @@ onMounted(async () => {
             <div class="truncate text-[11px]" :class="!p.is_consumer && !formatGstin(p.gst) ? 'text-rose-700 font-semibold' : 'text-slate-500'">
               {{ p.is_consumer ? 'Consumer' : (formatGstin(p.gst) || 'GSTIN khali') }}
               <span v-if="p.state"> · {{ p.state }}</span>
+              <span v-if="partyMissingDueDays(p)" class="text-rose-700 font-semibold"> · Due days nahi</span>
             </div>
           </div>
           <div class="shrink-0 text-right text-xs font-semibold" :class="partyOutstanding(p) > 0.01 ? 'text-rose-700' : 'text-emerald-700'">
@@ -406,7 +416,7 @@ onMounted(async () => {
             <span class="text-sm text-slate-600">days from invoice date</span>
           </div>
           <p class="text-xs text-slate-500 mt-1">
-            Bill / PDF Terms clause 1 me yahi number aayega. Blank = ______ on bill.
+            Bill terms mein yahi number aayega. Khali chhodo to bill par 7 days lagega, aur alert aayega.
           </p>
         </div>
 

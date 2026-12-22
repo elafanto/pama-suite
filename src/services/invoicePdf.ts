@@ -799,12 +799,18 @@ export async function bulkDownloadInvoicePdf(
   firm: Firm,
   partyLookup?: PartyLookup,
   copy: InvoicePdfCopy = 'office',
-): Promise<number> {
-  if (!invoices.length) return 0
-  const f = toPdfFirm(firm)
+): Promise<{ count: number; missingPaymentDays: string[] }> {
+  if (!invoices.length) return { count: 0, missingPaymentDays: [] }
   const pdf = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4', compress: true })
+  const missing = new Set<string>()
   let firstPage = true
   for (const inv of invoices) {
+    const days = paymentDaysForInvoice(inv, partyLookup)
+    if (days == null) {
+      const live = resolvePartyById(partyLookup, inv.party_id)
+      missing.add((live?.name || inv.party_name || 'Party').trim() || 'Party')
+    }
+    const f = toPdfFirm(firm, days)
     const b = toPdfBill(inv, partyLookup)
     const copyMeta = invoicePdfCopyMeta(copy, inv.doc_type)
     if (!firstPage) pdf.addPage()
@@ -813,5 +819,5 @@ export async function bulkDownloadInvoicePdf(
   }
   const n = new Date().toISOString().slice(0, 10)
   pdf.save(`Invoices_Bulk_${copy}_${n}_${invoices.length}.pdf`)
-  return invoices.length
+  return { count: invoices.length, missingPaymentDays: [...missing].sort() }
 }

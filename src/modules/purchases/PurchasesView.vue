@@ -3,6 +3,7 @@ import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { setPendingRTGS } from '@/services/rtgsBridge'
 import { useFirmStore } from '@/stores/firm'
+import { useAuthStore } from '@/stores/auth'
 import { usePartyStore } from '@/stores/parties'
 import { useItemStore } from '@/stores/items'
 import { usePurchaseStore } from '@/stores/purchases'
@@ -51,6 +52,7 @@ import { detectSupplyGstType } from '@/services/gst'
 
 // Stores
 const firmStore = useFirmStore()
+const auth = useAuthStore()
 const partyStore = usePartyStore()
 const itemStore = useItemStore()
 const purchaseStore = usePurchaseStore()
@@ -2591,7 +2593,7 @@ onMounted(async () => {
                 <button v-if="purchaseHasDoc[pur.id]" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="shareEntityDocumentWhatsApp('purchase', pur.id)">WhatsApp</button>
                 <button v-if="(pur.amt_paid || 0) > 0" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px] text-rose-700" @click="clearPurchasePayment(pur)">Payment hatao</button>
                 <button type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="editPurchase(pur)">Edit</button>
-                <button type="button" class="pp-btn pp-btn-danger !py-0.5 !px-1.5 text-[11px]" @click="deletePurchase(pur)">Delete</button>
+                <button v-if="auth.screenRole === 'owner'" type="button" class="pp-btn pp-btn-danger !py-0.5 !px-1.5 text-[11px]" @click="deletePurchase(pur)">Delete</button>
               </div>
             </div>
           </div>
@@ -2657,7 +2659,7 @@ onMounted(async () => {
                         <button v-if="purchaseHasDoc[pur.id]" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="shareEntityDocumentWhatsApp('purchase', pur.id)">WhatsApp</button>
                         <button v-if="(pur.amt_paid || 0) > 0" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px] text-rose-700" @click="clearPurchasePayment(pur)">Payment hatao</button>
                         <button type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="editPurchase(pur)">Edit</button>
-                        <button type="button" class="pp-btn pp-btn-danger !py-0.5 !px-1.5 text-[11px]" @click="deletePurchase(pur)">Delete</button>
+                        <button v-if="auth.screenRole === 'owner'" type="button" class="pp-btn pp-btn-danger !py-0.5 !px-1.5 text-[11px]" @click="deletePurchase(pur)">Delete</button>
                       </div>
                     </div>
                   </div>

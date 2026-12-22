@@ -2,6 +2,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { RouterView, RouterLink, useRoute } from 'vue-router'
 import { navGroups } from '@/router'
+import { canOpenPath } from '@/services/access'
 import { useFirmStore } from '@/stores/firm'
 import { useAuthStore } from '@/stores/auth'
 import { runSync, startCloudRealtime, stopCloudRealtime, startAutoSync, stopAutoSync, getSyncDiagnostics, type SyncDiagnostics } from '@/services/sync'
@@ -22,8 +23,16 @@ const syncMsg = ref('')
 const syncDiag = ref<SyncDiagnostics>(getSyncDiagnostics())
 const appBuildSha = __APP_BUILD_SHA__
 
-const moreNav = computed(() =>
+const visibleNav = computed(() =>
   navGroups
+    .map((grp) => ({
+      label: grp.label,
+      items: grp.items.filter((item) => !auth.isLoggedIn || canOpenPath(auth.role, auth.previewRole, item.path)),
+    }))
+    .filter((grp) => grp.items.length > 0),
+)
+const moreNav = computed(() =>
+  visibleNav.value
     .map((grp) => ({
       label: grp.label,
       items: grp.items.filter((item) => !['/billing', '/purchases', '/accounting'].includes(item.path)),
@@ -215,7 +224,12 @@ onUnmounted(() => {
         >
           Sign in
         </RouterLink>
-        <span class="hidden sm:block text-sky-300 text-sm tabular-nums">{{ clock }}</span>
+        <button
+          v-if="auth.isLoggedIn && auth.screenRole !== 'owner'"
+          type="button"
+          class="pp-btn pp-btn-ghost !py-1 !px-2 text-[10px] !text-sky-100 !bg-white/10 border border-white/20"
+          @click="auth.signOut()"
+        >Sign out</button>
       </div>
     </header>
     <p
@@ -235,6 +249,10 @@ onUnmounted(() => {
         :title="syncDiag.lastSyncError"
       >{{ syncDiag.lastSyncError }}</span>
     </p>
+    <p v-if="auth.previewRole" class="bg-amber-100 text-amber-950 text-xs px-3 py-1.5 flex flex-wrap items-center gap-2">
+      <span>Preview: {{ auth.previewRole }}. Asli login owner hai. Data nahi mitaya.</span>
+      <button type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-2 text-xs" @click="auth.setPreview(null)">Owner par wapas</button>
+    </p>
 
     <div class="flex-1 flex min-h-0">
       <!-- Sidebar -->
@@ -243,7 +261,7 @@ onUnmounted(() => {
                  'fixed lg:static inset-y-0 left-0 top-[52px] lg:top-0',
                  sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0']">
         <nav class="p-3 space-y-3">
-          <div v-for="grp in navGroups" :key="grp.label">
+          <div v-for="grp in visibleNav" :key="grp.label">
             <div class="px-3 mb-1 text-[10px] font-bold uppercase tracking-wider text-sky-400/70">{{ grp.label }}</div>
             <div class="space-y-0.5">
               <RouterLink v-for="item in grp.items" :key="item.path" :to="item.path"
@@ -258,7 +276,7 @@ onUnmounted(() => {
             </div>
           </div>
         </nav>
-        <div class="p-4 mt-2 border-t border-white/10 text-[11px] text-sky-300 leading-relaxed">
+        <div v-if="auth.screenRole === 'owner'" class="p-4 mt-2 border-t border-white/10 text-[11px] text-sky-300 leading-relaxed">
           <strong class="text-sky-200">Union Bank of India</strong><br/>
           Jaspur Branch<br/>
           CC: 663205090000180
@@ -276,7 +294,18 @@ onUnmounted(() => {
     <nav class="lg:hidden fixed bottom-0 inset-x-0 z-40 grid grid-cols-4 border-t border-white/10 bg-navy text-[11px]">
       <RouterLink to="/billing" class="py-2.5 text-center no-underline" :class="route.path === '/billing' ? 'text-white font-bold' : 'text-sky-100'">Bill</RouterLink>
       <RouterLink to="/purchases" class="py-2.5 text-center no-underline" :class="route.path === '/purchases' ? 'text-white font-bold' : 'text-sky-100'">Purchase</RouterLink>
-      <RouterLink :to="{ path: '/accounting', query: { tab: 'partyLedger' } }" class="py-2.5 text-center no-underline" :class="route.path === '/accounting' ? 'text-white font-bold' : 'text-sky-100'">Khata</RouterLink>
+      <RouterLink
+        v-if="auth.screenRole !== 'clerk'"
+        :to="{ path: '/accounting', query: { tab: 'partyLedger' } }"
+        class="py-2.5 text-center no-underline"
+        :class="route.path === '/accounting' ? 'text-white font-bold' : 'text-sky-100'"
+      >Khata</RouterLink>
+      <RouterLink
+        v-else
+        to="/parties"
+        class="py-2.5 text-center no-underline"
+        :class="route.path === '/parties' ? 'text-white font-bold' : 'text-sky-100'"
+      >Party</RouterLink>
       <button type="button" class="py-2.5 text-sky-100" @click="moreOpen = !moreOpen">Aur</button>
     </nav>
     <div v-if="moreOpen" class="lg:hidden fixed inset-0 z-30 bg-black/40" @click="moreOpen = false">

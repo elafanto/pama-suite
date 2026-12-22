@@ -15,6 +15,10 @@ import type { Voucher, Account, LedgerEntry, Invoice, Purchase } from '@/types/m
 const vouchersRepo = createRepo<Voucher>(db.vouchers)
 const accountsRepo = createRepo<Account>(db.accounts)
 
+function dayKey(date?: string) {
+  return String(date || '').slice(0, 10)
+}
+
 const DEFAULT_ACCOUNTS = [
   { code: '1001', name: 'Cash in Hand', group: 'Current Assets', normal: 'Dr' },
   { code: '1002', name: 'Bank Account (Primary)', group: 'Current Assets', normal: 'Dr' },
@@ -490,8 +494,9 @@ export const useAccountingStore = defineStore('accounting', () => {
     })
 
     // Sum active vouchers
+    const end = dayKey(toDate)
     const activeVouchers = vouchers.value.filter(
-      (v) => !v.is_deleted && (!toDate || v.date <= toDate)
+      (v) => !v.is_deleted && (!end || dayKey(v.date) <= end)
     )
 
     activeVouchers.forEach((v) => {
@@ -558,43 +563,44 @@ export const useAccountingStore = defineStore('accounting', () => {
       .filter((v) => !v.is_deleted)
       .sort((a, b) => a.date.localeCompare(b.date) || a.voucher_no.localeCompare(b.voucher_no))
 
-    activeVouchers.forEach((v) => {
-      const match = v.entries.find((e) => e.accountId === accountId)
-      if (!match) return
+    const fromDay = dayKey(fromDate)
+    const toDay = dayKey(toDate)
 
-      if (fromDate && v.date < fromDate) {
-        // Accumulate into opening balance if before fromDate
-        const change = acc.normal === 'Dr'
-          ? (match.debit || 0) - (match.credit || 0)
-          : (match.credit || 0) - (match.debit || 0)
+    activeVouchers.forEach((v) => {
+      const lines = (v.entries || []).filter((e) => e.accountId === accountId)
+      if (!lines.length) return
+      const debit = lines.reduce((s, e) => s + (Number(e.debit) || 0), 0)
+      const credit = lines.reduce((s, e) => s + (Number(e.credit) || 0), 0)
+      const day = dayKey(v.date)
+
+      if (fromDay && day < fromDay) {
+        const change = acc.normal === 'Dr' ? debit - credit : credit - debit
         balance += change
-        rows[0].debit += match.debit || 0
-        rows[0].credit += match.credit || 0
+        rows[0].debit += debit
+        rows[0].credit += credit
         rows[0].balance = balance
         return
       }
 
-      if (toDate && v.date > toDate) return
+      if (toDay && day > toDay) return
 
-      const change = acc.normal === 'Dr'
-        ? (match.debit || 0) - (match.credit || 0)
-        : (match.credit || 0) - (match.debit || 0)
+      const change = acc.normal === 'Dr' ? debit - credit : credit - debit
       balance += change
 
       rows.push({
-        date: v.date,
+        date: day,
         voucherNo: v.voucher_no,
         type: v.type,
         narration: v.narration,
-        debit: match.debit || 0,
-        credit: match.credit || 0,
+        debit,
+        credit,
         balance,
       })
     })
 
     return {
       account: acc,
-      rows: fromDate ? [rows[0], ...rows.slice(1).filter((r) => r.date >= fromDate)] : rows,
+      rows: fromDay ? [rows[0], ...rows.slice(1).filter((r) => dayKey(r.date) >= fromDay)] : rows,
       finalBalance: balance,
     }
   }

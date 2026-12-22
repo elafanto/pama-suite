@@ -10,7 +10,7 @@ import { usePartyAdvanceStore } from '@/stores/partyAdvances'
 import { useSettingsStore } from '@/stores/settings'
 import { cashBookFromVouchers, customerReceivableSummary } from '@/services/reports'
 import { isInvoiceActive } from '@/services/invoiceStatus'
-import { buildPartyLedger, partyLedgerOptions, type PartyLedgerMode, type PartyLedgerPartyOption } from '@/services/partyLedger'
+import { buildPartyLedger, debtorControlGap, partyLedgerOptions, type PartyLedgerMode, type PartyLedgerPartyOption } from '@/services/partyLedger'
 import { orphanPaidBills } from '@/services/paymentRegistry'
 import { scanVoucherImage, fileToBase64, type VoucherScanResult } from '@/services/aiScanner'
 import {
@@ -548,6 +548,105 @@ const customerLedgerRows = computed(() => {
   return customerReceivableSummary(invoiceStore.list.filter(i => i.firm_id === firmId && isInvoiceActive(i)))
 })
 
+const customerBooks = computed(() => buildPartyLedger(
+  invoiceStore.list,
+  [],
+  { firmId: firmStore.activeFirmId, mode: 'customer' },
+  accountingStore.vouchers,
+  partyAdvanceStore.list,
+))
+
+const debtorAccount = computed(() => {
+  const firmId = firmStore.activeFirmId
+  return accountingStore.accounts.find((a) => a.id === `${firmId}_1003` || a.code === '1003') || null
+})
+
+const debtorGl = computed(() => {
+  const acc = debtorAccount.value
+  if (!acc) return { net: 0, opening: 0 }
+  const row = accountingStore.getTrialBalance().find((r) => r.account.id === acc.id)
+  const net = Math.round(((row?.dr || 0) - (row?.cr || 0)) * 100) / 100
+  const opening = Math.round(((acc.open_bal_dr || 0) - (acc.open_bal_cr || 0)) * 100) / 100
+  return { net, opening }
+})
+
+const openCustomerAdvanceTotal = computed(() => {
+  const firmId = firmStore.activeFirmId
+  return Math.round(partyAdvanceStore.list
+    .filter((a) => a.firm_id === firmId && !a.is_deleted && a.status !== 'reversed' && a.direction === 'in')
+    .reduce((sum, a) => sum + (Number(a.remaining) || 0), 0) * 100) / 100
+})
+
+const billMath = computed(() => customerLedgerRows.value.reduce(
+  (acc, row) => {
+    acc.billed += row.billed
+    acc.received += row.received
+    acc.credits += row.credits
+    acc.outstanding += row.outstanding
+    return acc
+  },
+  { billed: 0, received: 0, credits: 0, outstanding: 0 },
+))
+
+const billActualTotal = computed(() => Math.round(billMath.value.outstanding * 100) / 100)
+
+const debtorClosings = computed(() =>
+  customerBooks.value.closings
+    .filter((row) => Math.abs(row.balance) > 0.01 || row.outstanding > 0.01)
+    .sort((a, b) => b.outstanding - a.outstanding || a.partyName.localeCompare(b.partyName)),
+)
+
+const debtorGapLines = computed(() => {
+  const gl = debtorGl.value.net
+  const opening = debtorGl.value.opening
+  const khata = customerBooks.value.totals.balance || 0
+  const collect = customerBooks.value.totals.outstanding
+  const actual = billActualTotal.value
+  const advances = openCustomerAdvanceTotal.value
+  const missingVoucher = customerBooks.value.totals.unvouchered
+  const apart = Math.abs(gl - khata) > 0.5
+    || Math.abs(gl - actual) > 0.5
+    || Math.abs(khata - actual) > 0.5
+    || Math.abs(khata - collect) > 0.5
+  if (!apart) return []
+  const lines: string[] = []
+  if (Math.abs(opening) > 0.5) lines.push(`Sundry Debtors opening ₹${n2(opening)} khata me nahi hai.`)
+  if (advances > 0.5) lines.push(`Open customer advance ₹${n2(advances)} khata me minus hai. Account me tab tak nahi aata jab tak bill par apply na ho.`)
+  if (missingVoucher > 0.5) lines.push(`₹${n2(missingVoucher)} bill par paid hai, voucher nahi. Bill par bacha kam dikhega. Repair Payments se voucher banao.`)
+  const gap = debtorControlGap({ glNet: gl, opening, khataBalance: khata, openAdvances: advances })
+  if (Math.abs(gap) > 0.5) lines.push(`Account aur khata me ₹${n2(gap)} ka farq baaki hai. Manual journal ho sakta hai, ya sale voucher missing. Trial Balance par Rebuild sale/purchase try karo.`)
+  if (Math.abs(khata - collect) > 0.5) lines.push(`Khata balance ₹${n2(khata)}, lene ko ₹${n2(collect)}. Advance bill se zyada ho to balance minus rehta hai aur outstanding 0.`)
+  if (!lines.length) lines.push(`Account ₹${n2(gl)}, khata ₹${n2(khata)}, bill par bacha ₹${n2(actual)}.`)
+  return lines
+})
+
+const partyLedgerClosingNote = computed(() => {
+  const result = partyLedgerResult.value
+  const balance = result.totals.balance
+  if (balance == null) return ''
+  const out = result.totals.outstanding
+  if (result.rows.length === 0 && Math.abs(balance) > 0.01) {
+    return 'Is period me entry nahi. Closing purani hai, isliye balance 0 nahi dikhega.'
+  }
+  if (Math.abs(balance - out) > 0.5) {
+    return 'Closing har party ka To-date balance hai. Outstanding aaj lene ya dene ka hai, aur 0 se neeche nahi jaata.'
+  }
+  return ''
+})
+
+function trialNet(row: { dr: number; cr: number }) {
+  return Math.round((row.dr - row.cr) * 100) / 100
+}
+
+const trialNetRows = computed(() =>
+  trialBalanceReport.value
+    .map((row) => ({ ...row, net: trialNet(row) }))
+    .filter((row) => Math.abs(row.net) > 0.005),
+)
+
+const trialNetDr = computed(() => trialNetRows.value.reduce((sum, row) => sum + (row.net > 0 ? row.net : 0), 0))
+const trialNetCr = computed(() => trialNetRows.value.reduce((sum, row) => sum + (row.net < 0 ? -row.net : 0), 0))
+
 const cashBookRows = computed(() => cashBookFromVouchers(accountingStore.vouchers, {
   accounts: cashBankAccounts.value,
   accountIds: selectedCashBookAccountId.value ? [selectedCashBookAccountId.value] : undefined,
@@ -691,7 +790,10 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
       <!-- Report Area: Trial Balance -->
       <div v-if="activeReport === 'trial'" class="pp-card p-6 space-y-4">
         <div class="flex items-center justify-between gap-3 border-b pb-2 flex-wrap">
-          <h3 class="text-base font-bold text-slate-800">Trial Balance Sheet</h3>
+          <div>
+            <h3 class="text-base font-bold text-slate-800">Trial Balance Sheet</h3>
+            <p class="text-[11px] text-slate-500">Net balance, Tally ki tarah. Sundry Debtors yahan wahi closing hai jo Ledgers me dikhti hai — gross debit nahi.</p>
+          </div>
           <div class="flex items-center gap-2">
             <span :class="['pp-badge', ledgerHealth.balanced ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700']">
               {{ ledgerHealth.balanced ? '✓ Balanced' : `⚠ Off by ₹${n2(Math.abs(ledgerHealth.diff))}` }}
@@ -717,7 +819,7 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
             </thead>
             <tbody class="divide-y text-sm">
               <tr 
-                v-for="row in trialBalanceReport.filter(r => r.dr > 0 || r.cr > 0)" 
+                v-for="row in trialNetRows" 
                 :key="row.account.id"
                 class="hover:bg-slate-50/50"
               >
@@ -725,19 +827,19 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
                 <td class="py-2 px-4 font-medium">{{ row.account.name }}</td>
                 <td class="py-2 px-4 text-slate-500 text-xs">{{ row.account.group }}</td>
                 <td class="py-2 px-4 text-right font-mono font-medium text-blue-700">
-                  {{ row.dr > 0 ? `₹${n2(row.dr)}` : '-' }}
+                  {{ row.net > 0 ? `₹${n2(row.net)}` : '-' }}
                 </td>
                 <td class="py-2 px-4 text-right font-mono font-medium text-amber-700">
-                  {{ row.cr > 0 ? `₹${n2(row.cr)}` : '-' }}
+                  {{ row.net < 0 ? `₹${n2(-row.net)}` : '-' }}
                 </td>
               </tr>
               <tr class="font-bold bg-slate-50 text-base">
                 <td colspan="3" class="py-3 px-4 text-right text-slate-600">Total Sum:</td>
                 <td class="py-3 px-4 text-right font-mono text-blue-800">
-                  ₹{{ n2(trialBalanceReport.reduce((s, r) => s + r.dr, 0)) }}
+                  ₹{{ n2(trialNetDr) }}
                 </td>
                 <td class="py-3 px-4 text-right font-mono text-amber-800">
-                  ₹{{ n2(trialBalanceReport.reduce((s, r) => s + r.cr, 0)) }}
+                  ₹{{ n2(trialNetCr) }}
                 </td>
               </tr>
             </tbody>
@@ -895,30 +997,64 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
     </div>
 
     <!-- TAB 2: LEDGER CARDS -->
-    <div v-else-if="activeTab === 'debtors'" class="space-y-6">
+    <div v-else-if="activeTab === 'debtors'" class="space-y-4">
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div class="pp-card p-4">
+          <div class="text-xs text-slate-500">Sundry Debtors (account)</div>
+          <div class="text-xl font-bold font-mono text-slate-800">₹{{ n2(debtorGl.net) }}</div>
+          <div class="text-[11px] text-slate-400">Ledger closing, opening samet kar</div>
+        </div>
+        <div class="pp-card p-4">
+          <div class="text-xs text-slate-500">Khata balance</div>
+          <div class="text-xl font-bold font-mono text-slate-800">₹{{ n2(customerBooks.totals.balance) }}</div>
+          <div class="text-[11px] text-slate-400">Saare customers ki closing</div>
+        </div>
+        <div class="pp-card p-4">
+          <div class="text-xs text-slate-500">Actual (bill par bacha)</div>
+          <div class="text-xl font-bold font-mono text-rose-700">₹{{ n2(billActualTotal) }}</div>
+          <div class="text-[11px] text-slate-400">Bill − received − credit note</div>
+        </div>
+      </div>
+
+      <div v-if="debtorGapLines.length" class="rounded border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 space-y-1">
+        <p class="font-bold">Ye teen abhi match nahi kar rahe</p>
+        <p v-for="line in debtorGapLines" :key="line">{{ line }}</p>
+      </div>
+      <div v-else class="rounded border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+        Sundry Debtors, khata balance aur bill par bacha match kar rahe hain.
+      </div>
+
+      <p class="text-xs text-slate-500">
+        Bills ₹{{ n2(billMath.billed) }} − Received ₹{{ n2(billMath.received) }} − Credit notes ₹{{ n2(billMath.credits) }} = Bill par bacha ₹{{ n2(billActualTotal) }}.
+        Khata outstanding (lene ko) ₹{{ n2(customerBooks.totals.outstanding) }}.
+      </p>
+
       <div class="pp-card p-6 overflow-x-auto">
-        <h2 class="text-md font-semibold text-slate-800 border-b pb-3 mb-4">Customer Ledger (from Sales Invoices)</h2>
+        <h2 class="text-md font-semibold text-slate-800 border-b pb-3 mb-4">Customer khata vs lene ko</h2>
         <table class="w-full text-sm">
           <thead>
             <tr class="border-b bg-slate-50 text-xs uppercase text-slate-500">
               <th class="text-left p-3">Customer</th>
-              <th class="text-right p-3">Billed</th>
-              <th class="text-right p-3">Received</th>
-              <th class="text-right p-3">Outstanding</th>
-              <th class="text-right p-3">Bills</th>
+              <th class="text-right p-3">Khata balance</th>
+              <th class="text-right p-3">To collect</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="r in customerLedgerRows" :key="r.customer" class="border-b">
-              <td class="p-3 font-medium">{{ r.customer }}</td>
-              <td class="p-3 text-right">₹{{ n2(r.billed) }}</td>
-              <td class="p-3 text-right text-emerald-600">₹{{ n2(r.received) }}</td>
-              <td class="p-3 text-right font-bold text-red-600">₹{{ n2(r.outstanding) }}</td>
-              <td class="p-3 text-right">{{ r.bills }}</td>
+            <tr v-for="r in debtorClosings" :key="`${r.mode}:${r.partyId || r.partyName}`" class="border-b">
+              <td class="p-3 font-medium">{{ r.partyName }}</td>
+              <td class="p-3 text-right font-mono">₹{{ n2(r.balance) }}</td>
+              <td class="p-3 text-right font-mono font-bold text-rose-700">₹{{ n2(r.outstanding) }}</td>
             </tr>
           </tbody>
+          <tfoot>
+            <tr class="font-bold bg-slate-50">
+              <td class="p-3">Total</td>
+              <td class="p-3 text-right font-mono">₹{{ n2(customerBooks.totals.balance) }}</td>
+              <td class="p-3 text-right font-mono text-rose-700">₹{{ n2(customerBooks.totals.outstanding) }}</td>
+            </tr>
+          </tfoot>
         </table>
-        <p v-if="!customerLedgerRows.length" class="py-8 text-center text-slate-400">No invoice data for customer ledger</p>
+        <p v-if="!debtorClosings.length" class="py-8 text-center text-slate-400">Koi customer balance nahi</p>
       </div>
     </div>
 
@@ -1025,7 +1161,7 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
               <div class="font-bold text-amber-700">₹{{ n2(partyLedgerResult.totals.credit) }}</div>
             </div>
             <div class="rounded-lg bg-slate-50 px-3 py-2">
-              <div class="text-slate-500">Balance</div>
+              <div class="text-slate-500">Closing</div>
               <div class="font-bold text-slate-800">{{ moneyOrDash(partyLedgerResult.totals.balance) }}</div>
             </div>
             <div class="rounded-lg bg-rose-50 px-3 py-2">
@@ -1034,6 +1170,7 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
             </div>
           </div>
         </div>
+        <p v-if="partyLedgerClosingNote" class="text-xs text-amber-800">{{ partyLedgerClosingNote }}</p>
 
         <div class="overflow-x-auto">
           <table class="w-full min-w-[1040px] text-left text-sm">

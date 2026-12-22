@@ -22,9 +22,14 @@ import { formatGstin } from '@/services/gst'
 import { getDocumentStorageStats } from '@/services/documentAttachments'
 import { exportGstAuditZip, listRecentIndianFYLabels } from '@/services/documentAuditExport'
 import { DEFAULT_INVOICE_TERMS } from '@/services/invoiceTerms'
+import type { AppRole } from '@/services/access'
 
 /** Shown in Settings help — must not be written as raw mustache in the template. */
 const paymentDaysToken = '{{payment_days}}'
+const memberEmail = ref('')
+const memberRole = ref<AppRole>('clerk')
+const memberMsg = ref('')
+const memberBusy = ref(false)
 
 const firmStore = useFirmStore()
 const auth = useAuthStore()
@@ -356,7 +361,19 @@ onMounted(async () => {
   supabaseAnonInput.value = cfg.anon
   refreshSyncDiag()
   await refreshDocStats()
+  if (auth.role === 'owner') await auth.loadMembers()
 })
+
+async function saveMemberRole() {
+  memberBusy.value = true
+  memberMsg.value = ''
+  try {
+    memberMsg.value = await auth.setMemberRole(memberEmail.value, memberRole.value)
+    if (!memberMsg.value.toLowerCase().includes('nahi') && !memberMsg.value.toLowerCase().includes('error')) memberEmail.value = ''
+  } finally {
+    memberBusy.value = false
+  }
+}
 </script>
 
 <template>
@@ -365,6 +382,34 @@ onMounted(async () => {
       <h1 class="text-2xl font-bold text-navy">Settings</h1>
       <p class="text-sm text-slate-500">Firms, backup, cloud sync &amp; AI</p>
     </header>
+
+    <section v-if="auth.role === 'owner'" class="pp-card p-5 mb-5">
+      <h2 class="font-bold text-navy mb-1">Employee access</h2>
+      <p class="text-xs text-slate-500 mb-3 leading-relaxed">
+        Aapka login owner rehta hai. Employee pehle Login par apne email se Sign up kare.
+        Phir yahan us email ko Clerk ya Accountant banao. Apna role nahi badlega.
+        Supabase SQL me migration <code>022_member_roles.sql</code> ek baar chalani hai, warna role save nahi hoga.
+      </p>
+      <div class="flex flex-wrap gap-2 mb-3">
+        <button type="button" class="pp-btn !py-1 text-xs" :class="!auth.previewRole ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="auth.setPreview(null)">Is phone: Owner</button>
+        <button type="button" class="pp-btn !py-1 text-xs" :class="auth.previewRole === 'clerk' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="auth.setPreview('clerk')">Clerk jaisa dekho</button>
+        <button type="button" class="pp-btn !py-1 text-xs" :class="auth.previewRole === 'accountant' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="auth.setPreview('accountant')">Accountant jaisa dekho</button>
+      </div>
+      <p class="text-[11px] text-slate-500 mb-3">Preview sirf is phone ki screen hai. Wapas Owner dabate hi purana view. Data delete nahi hota.</p>
+      <div class="grid gap-2 sm:grid-cols-[1fr_9rem_auto]">
+        <input v-model="memberEmail" class="pp-input" type="email" placeholder="employee@email.com" />
+        <select v-model="memberRole" class="pp-input">
+          <option value="clerk">Clerk — bill + purchase</option>
+          <option value="accountant">Accountant — khata + report</option>
+          <option value="owner">Owner</option>
+        </select>
+        <button type="button" class="pp-btn pp-btn-primary" :disabled="memberBusy" @click="saveMemberRole">Role do</button>
+      </div>
+      <p v-if="memberMsg" class="text-sm mt-2 text-slate-700">{{ memberMsg }}</p>
+      <ul v-if="auth.members.length" class="mt-3 text-sm text-slate-700 space-y-1">
+        <li v-for="m in auth.members" :key="m.email">{{ m.email }} — {{ m.role }}</li>
+      </ul>
+    </section>
 
     <!-- Firms -->
     <section class="pp-card p-5 mb-5">
@@ -702,7 +747,7 @@ onMounted(async () => {
           />
           <p class="text-xs text-slate-500 mt-1">
             Use <code class="bg-slate-100 px-1 rounded">{{ paymentDaysToken }}</code> for party payment days
-            (Parties → Payment due). Blank days show as ______ on the bill.
+            (Parties → Payment due). Blank days print as 7, and the bill warns you.
           </p>
         </div>
         <div class="flex justify-end gap-2 pt-2">
