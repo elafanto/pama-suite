@@ -10,6 +10,8 @@ import { isDeliveryChallan, isCreditNote } from '@/services/invoiceDoc'
 import { invoiceTaxableSales } from '@/services/invoiceTotals'
 import { softDeleteAttachmentsForEntity } from '@/services/documentAttachments'
 import { findCoveringPayVouchers, shrinkReceiptForCancelledBill } from '@/services/paymentReversal'
+import { onAccountNarration, onAccountRefId, type OnAccountMode } from '@/services/onAccount'
+import { billPaidMarker, planLegacyPaymentsToOnAccount } from '@/services/legacyPaymentMigration'
 import type { Voucher, Account, LedgerEntry, Invoice, Purchase } from '@/types/models'
 
 const vouchersRepo = createRepo<Voucher>(db.vouchers)
@@ -395,10 +397,9 @@ export const useAccountingStore = defineStore('accounting', () => {
     const firmId = firmStore.activeFirmId
     if (!firmId) return
 
-    // Default replace keeps a single voucher in sync with a bill's amt_paid
-    // (invoice/purchase form). Record Payment passes replace:false so each
-    // receipt is its own voucher and earlier receipts are not wiped.
-    if (opts?.replace !== false) {
+    // Receipts are history. Only an explicit replace removes the previous
+    // voucher for this bill. Record Payment, repair, and on-account never replace.
+    if (opts?.replace === true) {
       await reverseLedgerByRef(refId + '_PAY')
     }
 
@@ -477,6 +478,129 @@ export const useAccountingStore = defineStore('accounting', () => {
 
       const narration = `Payment for Bill ${pur.bill_no} — ${pur.supplier_name}${note ? ' | ' + note : ''}`
       return postVoucher(now, 'PAYMENT', narration, entries, refId + '_PAY', 'payment')
+    }
+  }
+
+  /** Receipt or vendor payment against the party, not against one bill. Does not change amt_paid. */
+  async function postOnAccount(opts: {
+    partyId: string
+    partyName: string
+    mode: OnAccountMode
+    amount: number
+    date: string
+    accountName: string
+    utr?: string
+    note?: string
+  }) {
+    const firmId = useFirmStore().activeFirmId
+    if (!firmId || !opts.partyId) return
+    const amount = Math.round(Math.max(0, Number(opts.amount) || 0) * 100) / 100
+    if (amount <= 0) return
+    const cashAccount = /cash/i.test(opts.accountName) && !/bank/i.test(opts.accountName)
+    const moneyAccountId = cashAccount ? `${firmId}_1001` : `${firmId}_1002`
+    const entries: LedgerEntry[] = opts.mode === 'customer'
+      ? [
+          { accountId: moneyAccountId, accountName: opts.accountName, debit: amount, credit: 0 },
+          { accountId: `${firmId}_1003`, accountName: 'Sundry Debtors', debit: 0, credit: amount },
+        ]
+      : [
+          { accountId: `${firmId}_2001`, accountName: 'Sundry Creditors', debit: amount, credit: 0 },
+          { accountId: moneyAccountId, accountName: opts.accountName, debit: 0, credit: amount },
+        ]
+    return postVoucher(
+      opts.date,
+      opts.mode === 'customer' ? 'RECEIPT' : 'PAYMENT',
+      onAccountNarration(opts.partyName, opts.utr, opts.note),
+      entries,
+      onAccountRefId(opts.mode, opts.partyId),
+      'on_account',
+    )
+  }
+
+  /**
+   * Same money as a bill receipt, stored on the party (new method).
+   * Does not edit amt_paid. Bill markers stop a later save from posting it twice.
+   */
+  async function postSettlementOnAccount(opts: {
+    mode: OnAccountMode
+    partyId: string
+    partyName: string
+    date: string
+    cash: number
+    writeOff?: number
+    note?: string
+    accountName?: string
+    billIds?: string[]
+    legacy?: boolean
+  }) {
+    const firmId = useFirmStore().activeFirmId
+    if (!firmId || !opts.partyId) return
+    const cash = Math.round(Math.max(0, Number(opts.cash) || 0) * 100) / 100
+    const writeOff = Math.round(Math.max(0, Number(opts.writeOff) || 0) * 100) / 100
+    if (cash <= 0 && writeOff <= 0) return
+    const accountName = opts.accountName || 'Bank Account (Primary)'
+    const cashAccount = /cash/i.test(accountName) && !/bank/i.test(accountName)
+    const moneyAccountId = cashAccount ? `${firmId}_1001` : `${firmId}_1002`
+    const markers = (opts.billIds || [])
+      .filter(Boolean)
+      .map((id) => opts.legacy ? `[LEGACY_PAY:${id}]` : billPaidMarker(id))
+    const narration = [opts.note, ...markers].filter(Boolean).join(' | ')
+    const entries: LedgerEntry[] = opts.mode === 'customer'
+      ? [
+          ...(cash > 0 ? [{ accountId: moneyAccountId, accountName, debit: cash, credit: 0 }] : []),
+          ...(writeOff > 0 ? [{ accountId: `${firmId}_5208`, accountName: 'Round Off Expense', debit: writeOff, credit: 0 }] : []),
+          { accountId: `${firmId}_1003`, accountName: 'Sundry Debtors', debit: 0, credit: cash + writeOff },
+        ]
+      : [
+          { accountId: `${firmId}_2001`, accountName: 'Sundry Creditors', debit: cash + writeOff, credit: 0 },
+          ...(cash > 0 ? [{ accountId: moneyAccountId, accountName, debit: 0, credit: cash }] : []),
+          ...(writeOff > 0 ? [{ accountId: `${firmId}_5208`, accountName: 'Round Off Expense', debit: 0, credit: writeOff }] : []),
+        ]
+    return postVoucher(
+      opts.date,
+      opts.mode === 'customer' ? 'RECEIPT' : 'PAYMENT',
+      narration,
+      entries,
+      onAccountRefId(opts.mode, opts.partyId),
+      'on_account',
+    )
+  }
+
+  /** Save old bill payments as on-account receipts. Amounts and bill paid figures stay as they are. */
+  async function saveLegacyPaymentsOnAccount(): Promise<{ retagged: number; invoices: number; purchases: number }> {
+    const firmId = useFirmStore().activeFirmId
+    if (!firmId) return { retagged: 0, invoices: 0, purchases: 0 }
+    await load()
+    const invoices = await db.invoices.where('firm_id').equals(firmId).toArray()
+    const purchases = await db.purchases.where('firm_id').equals(firmId).toArray()
+    const plan = planLegacyPaymentsToOnAccount({
+      vouchers: vouchers.value.filter((voucher) => voucher.firm_id === firmId),
+      invoices,
+      purchases,
+    })
+    for (const update of plan.updates) {
+      await vouchersRepo.update(update.id, {
+        ref_id: update.ref_id,
+        ref_type: update.ref_type,
+        narration: update.narration,
+      })
+    }
+    for (const create of plan.creates) {
+      await postSettlementOnAccount({
+        mode: create.mode,
+        partyId: create.partyId,
+        partyName: create.partyName,
+        date: create.date,
+        cash: create.cash,
+        writeOff: create.writeOff,
+        note: create.narration,
+      })
+    }
+    await load()
+    return {
+      retagged: plan.updates.length,
+      invoices: plan.creates.filter((row) => row.mode === 'customer').length,
+      purchases: plan.creates.filter((row) => row.mode === 'vendor').length,
     }
   }
 
@@ -694,11 +818,10 @@ export const useAccountingStore = defineStore('accounting', () => {
     const purchases = await db.purchases.where('firm_id').equals(firmId).filter((p) => !p.is_deleted).toArray()
     const activeInvoices = invoices.filter((b) => isInvoiceActive(b))
 
-    // Reverse cancelled/deleted first so leftover sale vouchers are removed,
-    // then re-post only live invoices.
+    // Sale vouchers of cancelled bills are reversed. Payment and receipt
+    // vouchers are left as they are — deleting them drops old bill payments.
     for (const inv of invoices.filter((b) => !isInvoiceActive(b))) {
       await reverseLedgerByRef(inv.id)
-      await reversePaymentShareForBill(inv.id)
     }
     for (const inv of activeInvoices) await postSaleToLedger(inv)
     for (const pur of purchases) await postPurchaseToLedger(pur)
@@ -707,68 +830,10 @@ export const useAccountingStore = defineStore('accounting', () => {
     return { invoices: activeInvoices.length, purchases: purchases.length }
   }
 
-  /** Create missing receipt/payment vouchers for bills that have amt_paid but no voucher. */
-  async function repairMissingPaymentVouchers(): Promise<{ invoices: number; purchases: number }> {
-    const firmId = useFirmStore().activeFirmId
-    if (!firmId) return { invoices: 0, purchases: 0 }
-    await load()
-
-    const liveVouchers = vouchers.value.filter((v) => !v.is_deleted)
-    const invoices = await db.invoices.where('firm_id').equals(firmId).toArray()
-    const purchases = await db.purchases.where('firm_id').equals(firmId).toArray()
-    const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100
-    let invoiceCount = 0
-    let purchaseCount = 0
-
-    for (const inv of invoices) {
-      if (!isInvoiceActive(inv) || isDeliveryChallan(inv)) continue
-      if (String(inv.doc_type || 'INVOICE').toUpperCase() === 'CREDIT_NOTE') continue
-      const paid = round2(inv.amt_paid || 0)
-      if (paid <= 0.01) continue
-      if (findCoveringPayVouchers(inv.id, liveVouchers).length) continue
-      const writeOffMatch = (inv.notes || '').match(/\[Write-off:\s*₹?([\d,.]+)/i)
-      const writeOff = writeOffMatch ? round2(Number(String(writeOffMatch[1]).replace(/,/g, '')) || 0) : 0
-      const cash = writeOff > 0.01 ? round2(Math.max(0, paid - writeOff)) : paid
-      const date = String(inv.last_payment_date || inv.date || '').slice(0, 10)
-      await postPaymentVoucher(
-        inv.id,
-        'invoice',
-        cash,
-        writeOff > 0.01,
-        writeOff,
-        date,
-        'Repaired missing receipt',
-        'Bank Account (Primary)',
-        { replace: false },
-      )
-      invoiceCount += 1
-    }
-
-    for (const pur of purchases) {
-      if (pur.is_deleted) continue
-      const paid = round2(pur.amt_paid || 0)
-      if (paid <= 0.01) continue
-      if (findCoveringPayVouchers(pur.id, liveVouchers).length) continue
-      const writeOffMatch = (pur.notes || '').match(/\[Write-off:\s*₹?([\d,.]+)/i)
-      const writeOff = writeOffMatch ? round2(Number(String(writeOffMatch[1]).replace(/,/g, '')) || 0) : 0
-      const cash = writeOff > 0.01 ? round2(Math.max(0, paid - writeOff)) : paid
-      const date = String(pur.last_payment_date || pur.received_date || pur.date || '').slice(0, 10)
-      await postPaymentVoucher(
-        pur.id,
-        'purchase',
-        cash,
-        writeOff > 0.01,
-        writeOff,
-        date,
-        'Repaired missing payment',
-        'Bank Account (Primary)',
-        { replace: false },
-      )
-      purchaseCount += 1
-    }
-
-    await load()
-    return { invoices: invoiceCount, purchases: purchaseCount }
+  /** Create missing on-account receipts for old bill payments. Does not change amounts already saved. */
+  async function repairMissingPaymentVouchers(): Promise<{ invoices: number; purchases: number; retagged: number }> {
+    const saved = await saveLegacyPaymentsOnAccount()
+    return saved
   }
 
   return {
@@ -786,6 +851,9 @@ export const useAccountingStore = defineStore('accounting', () => {
     postSaleToLedger,
     postPurchaseToLedger,
     postPaymentVoucher,
+    postOnAccount,
+    postSettlementOnAccount,
+    saveLegacyPaymentsOnAccount,
     getTrialBalance,
     getLedgerDetails,
     getProfitAndLoss,

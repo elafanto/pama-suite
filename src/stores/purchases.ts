@@ -226,10 +226,24 @@ export const usePurchaseStore = defineStore('purchases', () => {
 
       const accounting = useAccountingStore()
       const settleNote = `${note}${note ? ' | ' : ''}${reasonText} ₹${writeOffAmt.toFixed(2)}`
-      await accounting.postPaymentVoucher(
-        id, 'purchase', applied, true, writeOffAmt, payDate, settleNote, paymentAccountName,
-        { replace: false },
-      )
+      if (existing.supplier_id) {
+        await accounting.postSettlementOnAccount({
+          mode: 'vendor',
+          partyId: existing.supplier_id,
+          partyName: existing.supplier_name,
+          date: payDate,
+          cash: applied,
+          writeOff: writeOffAmt,
+          note: settleNote,
+          accountName: paymentAccountName,
+          billIds: [id],
+        })
+      } else {
+        await accounting.postPaymentVoucher(
+          id, 'purchase', applied, true, writeOffAmt, payDate, settleNote, paymentAccountName,
+          { replace: false },
+        )
+      }
       await load()
       return
     }
@@ -274,10 +288,23 @@ export const usePurchaseStore = defineStore('purchases', () => {
       ? `Lump ₹${paymentAmount.toLocaleString('en-IN')} · ${breakdown}`
       : breakdown
     const finalNote = [note, lumpPrefix, excessNote, allocTag].filter(Boolean).join(' | ')
-    await accounting.postPaymentVoucher(
-      id, 'purchase', voucherCash, false, 0, payDate, finalNote, paymentAccountName,
-      { replace: false },
-    )
+    if (existing.supplier_id) {
+      await accounting.postSettlementOnAccount({
+        mode: 'vendor',
+        partyId: existing.supplier_id,
+        partyName: existing.supplier_name,
+        date: payDate,
+        cash: voucherCash,
+        note: finalNote,
+        accountName: paymentAccountName,
+        billIds: allocations.map((row) => row.id),
+      })
+    } else {
+      await accounting.postPaymentVoucher(
+        id, 'purchase', voucherCash, false, 0, payDate, finalNote, paymentAccountName,
+        { replace: false },
+      )
+    }
 
     for (const allocation of allocations) {
       const pur = firmPurchases.find((row) => row.id === allocation.id)

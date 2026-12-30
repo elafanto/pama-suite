@@ -11,6 +11,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { cashBookFromVouchers, customerReceivableSummary } from '@/services/reports'
 import { isInvoiceActive } from '@/services/invoiceStatus'
 import { buildPartyLedger, debtorControlGap, partyLedgerOptions, type PartyLedgerMode, type PartyLedgerPartyOption } from '@/services/partyLedger'
+import { isOnAccountVoucher, parseOnAccountRef } from '@/services/onAccount'
 import { orphanPaidBills } from '@/services/paymentRegistry'
 import { scanVoucherImage, fileToBase64, type VoucherScanResult } from '@/services/aiScanner'
 import {
@@ -376,7 +377,7 @@ const ledgerHealth = computed(() => accountingStore.verifyTrialBalance(reportAsO
 const rebuilding = ref(false)
 const repairing = ref(false)
 async function doRebuildLedger() {
-      if (!confirm('Rebuild ledger from live invoices & purchases?\n\nCancelled bills ledger se nikal jayenge. Safe & idempotent — re-posts every sale/purchase voucher using the corrected tax logic.')) return
+      if (!confirm('Rebuild ledger from live invoices & purchases?\n\nSale aur purchase voucher dubara bante hain. Purane payment / receipt records delete nahi honge.')) return
   rebuilding.value = true
   try {
     const r = await accountingStore.rebuildLedger()
@@ -387,11 +388,11 @@ async function doRebuildLedger() {
 }
 
 async function doRepairPayments() {
-  if (!confirm('Jis bill par amount paid hai lekin receipt/payment voucher nahi hai, unke liye missing voucher banaun?\n\nJahan voucher pehle se hai, use nahi chheda jayega.')) return
+  if (!confirm('Purane bill payment naye method (on account) me save karun?\n\nAmount, date aur bill par likha paid same rahega. Koi payment delete nahi hogi. Jo receipt pehle se hai, uski doosri copy nahi banegi.')) return
   repairing.value = true
   try {
     const r = await accountingStore.repairMissingPaymentVouchers()
-    alert(`Payment repair ✓\n${r.invoices} invoices + ${r.purchases} purchases ke missing vouchers ban gaye.\n\nParty Ledger aur Payment list refresh karke check karo.`)
+    alert(`Save ho gaya.\n${r.retagged} purani receipt on-account me rakhi.\n${r.invoices + r.purchases} bill jinke paas voucher nahi tha, unka wahi amount alag receipt bana.\n\nBill ka paid amount nahi badla.`)
   } finally {
     repairing.value = false
   }
@@ -465,7 +466,85 @@ const partyLedgerResult = computed(() => buildPartyLedger(invoiceStore.list, pur
   maxAmount: amountFilter(partyLedgerMaxAmount.value),
   minOutstanding: amountFilter(partyLedgerMinOutstanding.value),
   maxOutstanding: amountFilter(partyLedgerMaxOutstanding.value),
-}, accountingStore.vouchers, partyAdvanceStore.list))
+}, accountingStore.vouchers, partyAdvanceStore.list, {
+  parties: partyStore.list,
+  lockedSalesMonths: firmStore.lockedSalesMonths,
+}))
+
+const showHisab = ref(false)
+const onAcctAmount = ref<number | null>(null)
+const onAcctDate = ref(new Date().toISOString().slice(0, 10))
+const onAcctAccount = ref('Bank Account (Primary)')
+const onAcctUtr = ref('')
+const onAcctNote = ref('')
+const onAcctBusy = ref(false)
+
+const selectedPartyRecord = computed(() => {
+  const id = selectedPartyLedgerOption.value?.source === 'party' ? selectedPartyLedgerOption.value.id : ''
+  if (!id) return null
+  return partyStore.list.find((party) => party.id === id) || null
+})
+
+const onAccountMode = computed<'customer' | 'vendor'>(() => {
+  if (partyLedgerMode.value === 'vendor') return 'vendor'
+  if (partyLedgerMode.value === 'customer') return 'customer'
+  const party = selectedPartyRecord.value
+  if (party && !party.roles.includes('customer') && party.roles.includes('vendor')) return 'vendor'
+  return 'customer'
+})
+
+const partySettlement = computed(() => {
+  const id = selectedPartyRecord.value?.id
+  if (!id) return null
+  return partyLedgerResult.value.settlements.find((row) => row.partyId === id && row.mode === onAccountMode.value)
+    || partyLedgerResult.value.settlements.find((row) => row.partyId === id)
+    || null
+})
+
+const partyOnAccountVouchers = computed(() => {
+  const id = selectedPartyRecord.value?.id
+  if (!id) return []
+  return accountingStore.vouchers
+    .filter((voucher) => {
+      if (!isOnAccountVoucher(voucher)) return false
+      return parseOnAccountRef(voucher.ref_id)?.partyId === id
+    })
+    .sort((a, b) => b.date.localeCompare(a.date) || b.voucher_no.localeCompare(a.voucher_no))
+})
+
+async function saveOnAccount() {
+  const party = selectedPartyRecord.value
+  if (!party) return alert('Pehle saved party choose karo')
+  const amount = Number(onAcctAmount.value)
+  if (!Number.isFinite(amount) || amount <= 0) return alert('Amount likho')
+  const date = onAcctDate.value || new Date().toISOString().slice(0, 10)
+  const later = partyOnAccountVouchers.value.some((voucher) => voucher.date.slice(0, 10) > date)
+  if (later && !confirm('Is date ke baad receipt already hai. Purani date aage ke settled bills ko khiska sakti hai. Phir bhi save karein?')) return
+  onAcctBusy.value = true
+  try {
+    await accountingStore.postOnAccount({
+      partyId: party.id,
+      partyName: party.name,
+      mode: onAccountMode.value,
+      amount,
+      date,
+      accountName: onAcctAccount.value,
+      utr: onAcctUtr.value,
+      note: onAcctNote.value,
+    })
+    onAcctAmount.value = null
+    onAcctUtr.value = ''
+    onAcctNote.value = ''
+    showHisab.value = true
+  } finally {
+    onAcctBusy.value = false
+  }
+}
+
+async function removeOnAccount(id: string) {
+  if (!confirm('Yeh on-account receipt hataun?\n\nBill par pehle se likha payment nahi mitega.')) return
+  await accountingStore.deleteVoucherById(id)
+}
 
 const partyLedgerWarningsShown = computed(() => {
   const all = partyLedgerResult.value.warnings
@@ -554,6 +633,10 @@ const customerBooks = computed(() => buildPartyLedger(
   { firmId: firmStore.activeFirmId, mode: 'customer' },
   accountingStore.vouchers,
   partyAdvanceStore.list,
+  {
+    parties: partyStore.list,
+    lockedSalesMonths: firmStore.lockedSalesMonths,
+  },
 ))
 
 const debtorAccount = computed(() => {
@@ -799,7 +882,7 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
               {{ ledgerHealth.balanced ? '✓ Balanced' : `⚠ Off by ₹${n2(Math.abs(ledgerHealth.diff))}` }}
             </span>
             <button class="pp-btn pp-btn-ghost !py-1.5" :disabled="rebuilding || repairing" @click="doRepairPayments">
-              {{ repairing ? 'Repairing…' : 'Repair Payments' }}
+              {{ repairing ? 'Saving…' : 'Purane payment save karo' }}
             </button>
             <button class="pp-btn pp-btn-ghost !py-1.5" :disabled="rebuilding || repairing" @click="doRebuildLedger">
               {{ rebuilding ? 'Rebuilding…' : 'Rebuild sale/purchase only' }}
@@ -1171,6 +1254,92 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
           </div>
         </div>
         <p v-if="partyLedgerClosingNote" class="text-xs text-amber-800">{{ partyLedgerClosingNote }}</p>
+
+        <div v-if="selectedPartyRecord" class="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3 print:hidden">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <div class="text-sm font-semibold text-slate-800">On account — bill se alag</div>
+              <p class="text-xs text-slate-500">Receipt save hote hi balance kam hoga. Hisab sirf dikhata hai, bill ka paid amount nahi badalta.</p>
+            </div>
+            <button type="button" class="pp-btn pp-btn-primary !py-1.5 text-xs" @click="showHisab = !showHisab">
+              {{ showHisab ? 'Hisab band' : 'Hisab lagao' }}
+            </button>
+          </div>
+          <p v-if="partySettlement" class="text-sm font-semibold text-navy">{{ partySettlement.headline }}</p>
+          <div class="grid grid-cols-1 gap-2 md:grid-cols-6">
+            <div>
+              <label class="pp-label">Date</label>
+              <input v-model="onAcctDate" type="date" class="pp-input" />
+            </div>
+            <div>
+              <label class="pp-label">Amount</label>
+              <input v-model.number="onAcctAmount" type="number" min="0" class="pp-input" placeholder="0" />
+            </div>
+            <div>
+              <label class="pp-label">Account</label>
+              <select v-model="onAcctAccount" class="pp-input">
+                <option value="Bank Account (Primary)">Bank</option>
+                <option value="Cash in Hand">Cash</option>
+              </select>
+            </div>
+            <div>
+              <label class="pp-label">UTR</label>
+              <input v-model="onAcctUtr" class="pp-input" placeholder="optional" />
+            </div>
+            <div>
+              <label class="pp-label">Note</label>
+              <input v-model="onAcctNote" class="pp-input" placeholder="optional" />
+            </div>
+            <div class="flex items-end">
+              <button type="button" class="pp-btn pp-btn-primary w-full" :disabled="onAcctBusy" @click="saveOnAccount">
+                {{ onAcctBusy ? 'Saving…' : (onAccountMode === 'customer' ? 'Receipt save' : 'Payment save') }}
+              </button>
+            </div>
+          </div>
+          <p class="text-[11px] text-slate-500">
+            Yeh {{ onAccountMode === 'customer' ? 'customer receipt' : 'vendor payment' }} hai
+            <span v-if="partyLedgerMode === 'both'"> — Mode Customer ya Vendor chuno agar side galat ho.</span>
+            Sundry Debtors / Creditors isi amount se update hote hain.
+          </p>
+          <div v-if="partyOnAccountVouchers.length" class="space-y-1 text-xs">
+            <div v-for="voucher in partyOnAccountVouchers" :key="voucher.id" class="flex items-center justify-between gap-2 rounded bg-white px-2 py-1">
+              <span class="truncate">{{ voucher.date.slice(0, 10) }} · {{ voucher.voucher_no }} · {{ voucher.narration }}</span>
+              <button type="button" class="shrink-0 text-rose-700" @click="removeOnAccount(voucher.id)">Hatao</button>
+            </div>
+          </div>
+          <div v-if="showHisab && partySettlement" class="overflow-x-auto rounded bg-white">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-100 text-slate-500">
+                <tr>
+                  <th class="p-2">Date</th>
+                  <th class="p-2">Ref</th>
+                  <th class="p-2 text-right">Amount</th>
+                  <th class="p-2 text-right">Abhi baaki</th>
+                  <th class="p-2">Note</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="line in partySettlement.lines" :key="line.refNo + line.date" class="border-t">
+                  <td class="p-2">{{ line.date }}</td>
+                  <td class="p-2 font-mono">{{ line.refNo }}</td>
+                  <td class="p-2 text-right">₹{{ n2(line.amount) }}</td>
+                  <td class="p-2 text-right font-semibold">₹{{ n2(line.remaining) }}</td>
+                  <td class="p-2 text-slate-500">
+                    {{ line.kind === 'opening' ? 'Opening' : 'Bill' }}
+                    <span v-if="line.locked"> · locked month, on-account se nahi kata</span>
+                  </td>
+                </tr>
+                <tr v-if="!partySettlement.lines.length">
+                  <td colspan="5" class="p-3 text-center text-slate-400">Is party par opening ya bill nahi.</td>
+                </tr>
+              </tbody>
+            </table>
+            <p v-if="partySettlement.advance > 0.01" class="p-2 text-xs text-emerald-800">Advance ₹{{ n2(partySettlement.advance) }} — bills se zyada receipt.</p>
+          </div>
+        </div>
+        <p v-else-if="selectedPartyLedgerOption" class="text-xs text-amber-800 print:hidden">
+          Yeh naam sirf bill par hai. Parties me save karo, tab on-account receipt banega. Purana payment waise hi rahega.
+        </p>
 
         <div class="overflow-x-auto">
           <table class="w-full min-w-[1040px] text-left text-sm">

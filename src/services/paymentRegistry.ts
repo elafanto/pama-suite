@@ -36,9 +36,9 @@ function voucherCashAmount(v: Voucher): number {
 }
 
 function parseBillFromVoucher(v: Voucher): { billId: string; billKind: PaymentBillKind } | null {
+  const marked = String(v.narration || '').match(/\[(?:LEGACY_PAY|BILL_PAID):([^\]]+)\]/)
   const ref = String(v.ref_id || '')
-  if (!ref.endsWith('_PAY')) return null
-  const billId = ref.slice(0, -4)
+  const billId = marked?.[1] || (ref.endsWith('_PAY') ? ref.slice(0, -4) : '')
   if (!billId) return null
   const billKind: PaymentBillKind = v.type === 'RECEIPT' ? 'invoice' : 'purchase'
   return { billId, billKind }
@@ -158,6 +158,10 @@ export function orphanPaidBills(opts: {
     const primary = String(v.ref_id || '')
     if (primary.endsWith('_PAY')) covered.add(primary.slice(0, -4))
     for (const part of parseAllocTag(v.narration || '')) covered.add(part.id)
+    const marked = String(v.narration || '').matchAll(/\[(?:LEGACY_PAY|BILL_PAID):([^\]]+)\]/g)
+    for (const match of marked) {
+      if (match[1]) covered.add(match[1])
+    }
   }
   const warnings: string[] = []
   for (const inv of opts.invoices) {

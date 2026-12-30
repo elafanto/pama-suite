@@ -32,6 +32,12 @@ export interface Party extends BaseRecord {
   acname: string
   /** Credit period in days — filled into invoice Terms & Conditions payment clause. */
   payment_days?: number | null
+  /** What the customer already owed before bills kept in this app. Added once. */
+  opening_receivable?: number | null
+  /** What we already owed this vendor before purchases kept in this app. */
+  opening_payable?: number | null
+  /** Opening date. Empty is treated as 1 Apr 2000, before normal bills. */
+  opening_date?: string | null
 }
 
 export type ItemUnit = 'PCS' | 'KG' | 'MTR' | 'NOS' | 'BOX' | 'SET' | string

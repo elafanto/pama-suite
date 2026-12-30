@@ -92,10 +92,9 @@ async function hasCoveringPayVoucher(billId: string, firmId: string) {
 async function syncReceiptVoucher(invoice: Invoice) {
   const accounting = useAccountingStore()
   const paid = money(Math.max(invoice.amt_paid || 0, 0))
-  if (paid <= 0) {
-    await accounting.reverseLedgerByRef(`${invoice.id}_PAY`)
-    return
-  }
+  // Never delete an old receipt. A missing voucher can be added; a saved one stays.
+  if (paid <= 0) return
+  if (await hasCoveringPayVoucher(invoice.id, invoice.firm_id)) return
   await accounting.postPaymentVoucher(
     invoice.id,
     'invoice',
@@ -104,6 +103,8 @@ async function syncReceiptVoucher(invoice: Invoice) {
     0,
     invoice.last_payment_date || invoice.date,
     'Recorded on invoice save',
+    'Bank Account (Primary)',
+    { replace: false },
   )
 }
 
@@ -272,6 +273,11 @@ export const useInvoiceStore = defineStore('invoices', () => {
       if (dup) throw new Error(`Invoice number ${patch.bill_no} already exists`)
     }
     const namedPatch: Partial<Invoice> = { ...patch }
+    // Bill edit must not wipe a payment already saved on the bill.
+    // Record Payment and Clear Payment write amt_paid themselves.
+    delete namedPatch.amt_paid
+    delete namedPatch.pay_status
+    delete namedPatch.last_payment_date
     if (typeof namedPatch.party_name === 'string') {
       const label = await canonicalPartyLabel(
         existing.firm_id,
@@ -298,19 +304,6 @@ export const useInvoiceStore = defineStore('invoices', () => {
         await repo.update(id, { ledger_pending: true })
         const message = e instanceof Error ? e.message : 'Sale voucher post nahi hua'
         throw new Error(`${message}. Bill update ho gaya, lekin ledger pending hai.`)
-      }
-      const paidBefore = money(existing.amt_paid || 0)
-      const paidAfter = money(rec.amt_paid || 0)
-      const paidTouched = patch.amt_paid != null && Math.abs(paidBefore - paidAfter) > 0.01
-      const covering = await hasCoveringPayVoucher(existing.id, existing.firm_id)
-      // A recorded receipt/allocation voucher is the source of truth.
-      // Editing the bill must not wipe it. Payment amount changes go through Record / Clear Payment.
-      if (covering && paidTouched) {
-        await repo.update(id, {
-          amt_paid: existing.amt_paid,
-          pay_status: existing.pay_status,
-          last_payment_date: existing.last_payment_date,
-        })
       }
       await recordInvoiceMovements(rec)
       await logActivity(rec.firm_id, 'update', 'invoice', rec.id, `Invoice ${rec.bill_no} updated`)
@@ -442,14 +435,28 @@ export const useInvoiceStore = defineStore('invoices', () => {
       })
 
       const settleNote = [note, reasonText && `${reasonText} ₹${writeOffAmt.toFixed(2)}`, utrNote].filter(Boolean).join(' | ')
-      const voucher = await accounting.postPaymentVoucher(
-        id, 'invoice', applied, true, writeOffAmt, payDate, settleNote,
-        paymentAccount,
-        { replace: false },
-      )
+      if (existing.party_id) {
+        await accounting.postSettlementOnAccount({
+          mode: 'customer',
+          partyId: existing.party_id,
+          partyName: existing.party_name,
+          date: payDate,
+          cash: applied,
+          writeOff: writeOffAmt,
+          note: settleNote,
+          accountName: paymentAccount,
+          billIds: [id],
+        })
+      } else {
+        await accounting.postPaymentVoucher(
+          id, 'invoice', applied, true, writeOffAmt, payDate, settleNote,
+          paymentAccount,
+          { replace: false },
+        )
+      }
       await load()
       return {
-        voucherNo: voucher?.voucher_no || '',
+        voucherNo: '',
         date: payDate,
         amount: applied,
         partyName: existing.party_name,
@@ -497,11 +504,28 @@ export const useInvoiceStore = defineStore('invoices', () => {
       ? `Lump ₹${paymentAmount.toLocaleString('en-IN')} · ${breakdown}`
       : breakdown
     const finalNote = [note, utrNote, lumpPrefix, excessNote, allocTag].filter(Boolean).join(' | ')
-    const voucher = await accounting.postPaymentVoucher(
-      id, 'invoice', voucherCash, false, 0, payDate, finalNote,
-      paymentAccount,
-      { replace: false },
-    )
+    const billIds = allocations.map((row) => row.id)
+    let voucherNo = ''
+    if (existing.party_id) {
+      const saved = await accounting.postSettlementOnAccount({
+        mode: 'customer',
+        partyId: existing.party_id,
+        partyName: existing.party_name,
+        date: payDate,
+        cash: voucherCash,
+        note: finalNote,
+        accountName: paymentAccount,
+        billIds,
+      })
+      voucherNo = saved?.voucher_no || ''
+    } else {
+      const saved = await accounting.postPaymentVoucher(
+        id, 'invoice', voucherCash, false, 0, payDate, finalNote,
+        paymentAccount,
+        { replace: false },
+      )
+      voucherNo = saved?.voucher_no || ''
+    }
 
     for (const allocation of allocations) {
       const inv = firmInvoices.find((row) => row.id === allocation.id)
@@ -529,7 +553,7 @@ export const useInvoiceStore = defineStore('invoices', () => {
 
     await load()
     return {
-      voucherNo: voucher?.voucher_no || '',
+      voucherNo,
       date: payDate,
       amount: voucherCash,
       partyName: existing.party_name,

@@ -40,6 +40,9 @@ const blank = (): NewParty => ({
   city: '', pin: '', state: '', is_consumer: false, party_kind: 'firm',
   bank: '', acno: '', ifsc: '', acname: '',
   payment_days: null,
+  opening_receivable: null,
+  opening_payable: null,
+  opening_date: '',
 })
 const form = reactive<NewParty>(blank())
 
@@ -142,6 +145,9 @@ function openEdit(p: Party) {
     party_kind: p.party_kind === 'individual' ? 'individual' : 'firm',
     bank: p.bank, acno: p.acno, ifsc: p.ifsc, acname: p.acname,
     payment_days: p.payment_days == null ? null : Number(p.payment_days),
+    opening_receivable: p.opening_receivable || null,
+    opening_payable: p.opening_payable || null,
+    opening_date: p.opening_date || '',
   })
   resetFormHints()
   if (form.gst.trim()) applyGstValidation()
@@ -161,10 +167,18 @@ async function save() {
   if (days != null && (!Number.isFinite(days) || days < 0)) {
     return alert('Payment days 0 ya positive number hona chahiye')
   }
+  const moneyOrNull = (value: number | string | null | undefined) => {
+    if (value === '' || value == null) return 0
+    const n = Number(value)
+    return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0
+  }
   const payload = {
     ...form,
     gst: formatGstin(form.gst),
     payment_days: days == null ? null : Math.round(days),
+    opening_receivable: moneyOrNull(form.opening_receivable),
+    opening_payable: moneyOrNull(form.opening_payable),
+    opening_date: form.opening_date || null,
   }
   if (editingId.value) await store.update(editingId.value, payload)
   else await store.add(payload)
@@ -418,6 +432,24 @@ onMounted(async () => {
           <p class="text-xs text-slate-500 mt-1">
             Bill terms mein yahi number aayega. Khali chhodo to bill par 7 days lagega, aur alert aayega.
           </p>
+        </div>
+        <div class="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2">
+          <div class="pp-label">Opening balance — sirf ek baar</div>
+          <p class="text-xs text-slate-500">Purana baaki jo is app ke bill se pehle ka hai. Baad ke payment isko cover karenge. Saved bills change nahi honge.</p>
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <div>
+              <label class="pp-label">Customer hamein de</label>
+              <input v-model.number="form.opening_receivable" type="number" min="0" class="pp-input" placeholder="0" />
+            </div>
+            <div>
+              <label class="pp-label">Hum vendor ko den</label>
+              <input v-model.number="form.opening_payable" type="number" min="0" class="pp-input" placeholder="0" />
+            </div>
+            <div>
+              <label class="pp-label">Opening date</label>
+              <input v-model="form.opening_date" type="date" class="pp-input" />
+            </div>
+          </div>
         </div>
 
         <div class="border-t border-slate-200 pt-3">

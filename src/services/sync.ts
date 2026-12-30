@@ -333,6 +333,9 @@ async function upsertCloudRow(
       pin: rec.pin, state: rec.state, is_consumer: rec.is_consumer,
       bank: rec.bank, acno: rec.acno, ifsc: rec.ifsc, acname: rec.acname,
       payment_days: normalizePaymentDays(rec.payment_days),
+      opening_receivable: Number(rec.opening_receivable) || 0,
+      opening_payable: Number(rec.opening_payable) || 0,
+      opening_date: rec.opening_date || null,
     })
     const kind = partyKindFromCloud(rec.party_kind)
     if (kind) row.party_kind = kind
@@ -354,6 +357,7 @@ async function upsertCloudRow(
     for (const k of [
       'signature', 'track_stock', 'opening_stock', 'reorder_level', 'purchase_rate',
       'locked_sales_months', 'payment_days', 'party_kind',
+      'opening_receivable', 'opening_payable', 'opening_date',
       'cn_prefix', 'next_cn_no', 'dn_prefix', 'next_dn_no',
     ]) {
       delete row[k]
@@ -631,6 +635,9 @@ export async function pullFromCloud(since?: string): Promise<{ ok: boolean; pull
         ifsc: r.ifsc || '',
         acname: r.acname || '',
         payment_days: normalizePaymentDays(r.payment_days),
+        opening_receivable: Number(r.opening_receivable) || 0,
+        opening_payable: Number(r.opening_payable) || 0,
+        opening_date: r.opening_date || null,
         created_at: r.created_at,
         updated_at: r.updated_at,
         is_deleted: r.is_deleted,

@@ -1,20 +1,13 @@
 import { parseAllocTag, buildAllocTag } from '@/services/partyPaymentAllocation'
+import { voucherCoversBill } from '@/services/legacyPaymentMigration'
 import type { Invoice, LedgerEntry, Purchase, Voucher } from '@/types/models'
 
-function isPayVoucher(v: Voucher) {
-  return !v.is_deleted && (v.type === 'RECEIPT' || v.type === 'PAYMENT')
-}
-
-/** Active payment/receipt vouchers that settle this bill (own `_PAY` ref or ALLOC tag). */
+/** Active payment/receipt vouchers that settle this bill (own `_PAY` ref, ALLOC tag, or saved on-account marker). */
 export function findCoveringPayVouchers(billId: string, vouchers: Voucher[]): Voucher[] {
-  const ownRef = `${billId}_PAY`
   const out: Voucher[] = []
   const seen = new Set<string>()
   for (const v of vouchers) {
-    if (!isPayVoucher(v)) continue
-    const byRef = v.ref_id === ownRef
-    const byAlloc = parseAllocTag(v.narration || '').some((p) => p.id === billId)
-    if (!byRef && !byAlloc) continue
+    if (!voucherCoversBill(v, billId)) continue
     if (seen.has(v.id)) continue
     seen.add(v.id)
     out.push(v)

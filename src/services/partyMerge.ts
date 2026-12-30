@@ -168,6 +168,9 @@ export async function mergeParties(
       const n = Number(picked)
       return Number.isFinite(n) ? n : null
     })(),
+    opening_receivable: Number(winner.opening_receivable) || Number(loser.opening_receivable) || 0,
+    opening_payable: Number(winner.opening_payable) || Number(loser.opening_payable) || 0,
+    opening_date: winner.opening_date || loser.opening_date || null,
     roles: unionRoles(winner.roles || [], loser.roles || []),
     updated_at: now,
     _dirty: true,
