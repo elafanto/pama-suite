@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  allocatedReceiptOnBill,
   findCoveringPayVouchers,
   planInvoicePaymentClear,
   planPurchasePaymentClear,
@@ -193,5 +194,29 @@ describe('paymentReversal', () => {
     const none = describeBillCancelMoney('i2', [already])
     expect(none.receiptCount).toBe(0)
     expect(none.summary).toContain('pehle se')
+  })
+
+  it('counts only the receipt share on the bill, not the paid figure', () => {
+    const lump = voucher({
+      id: 'v1',
+      ref_id: 'i1_PAY',
+      narration: '[ALLOC:i1=10510.00|INV-0046;i2=4490.00|INV-0049]',
+      entries: [
+        { accountId: 'b', accountName: 'Bank Account', debit: 15000, credit: 0 },
+        { accountId: 'd', accountName: 'Sundry Debtors', debit: 0, credit: 15000 },
+      ],
+    })
+    const loose = voucher({
+      id: 'v2',
+      ref_id: 'customer:p1',
+      ref_type: 'on_account',
+      narration: 'On account — A-One',
+      entries: [
+        { accountId: 'b', accountName: 'Bank Account', debit: 100000, credit: 0 },
+        { accountId: 'd', accountName: 'Sundry Debtors', debit: 0, credit: 100000 },
+      ],
+    })
+    expect(allocatedReceiptOnBill('i1', [lump, loose])).toBe(10510)
+    expect(allocatedReceiptOnBill('i2', [lump, loose])).toBe(4490)
   })
 })

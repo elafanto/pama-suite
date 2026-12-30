@@ -1694,6 +1694,24 @@ const payPreview = computed(() => {
   }
 })
 
+async function matchPaidToReceipt(inv: Invoice) {
+  try {
+    const preview = await invoiceStore.alignPaidToReceipt(inv.id, false)
+    if (!preview.changed) {
+      alert(`${preview.billNo} ka paid pehle se receipt jitna hai: ₹${preview.next.toLocaleString('en-IN')}`)
+      return
+    }
+    const ok = confirm(
+      `${preview.billNo}\n\nPaid abhi ₹${preview.previous.toLocaleString('en-IN')} hai.\nReceipt ₹${preview.next.toLocaleString('en-IN')} hai.\n\nPaid ko receipt jitna karun?\nReceipt delete nahi hogi. Bill amount nahi badlega.`,
+    )
+    if (!ok) return
+    await invoiceStore.alignPaidToReceipt(inv.id, true)
+    alert(`${preview.billNo} ka paid ab ₹${preview.next.toLocaleString('en-IN')} hai.`)
+  } catch (err: any) {
+    alert(err?.message || 'Paid match fail')
+  }
+}
+
 async function clearInvoicePayment(inv: Invoice) {
   if ((inv.amt_paid || 0) <= 0) return
   const ok = confirm(
@@ -2694,6 +2712,7 @@ onMounted(async () => {
                 <button v-if="isInvoiceActive(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px] disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="editInvoice(inv); dangerMenuId = null">Edit</button>
                 <button v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px]" @click="createNoteFromHistory(inv, 'CREDIT_NOTE'); dangerMenuId = null">Credit note</button>
                 <button v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px]" @click="createNoteFromHistory(inv, 'DEBIT_NOTE'); dangerMenuId = null">Debit note</button>
+                <button v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv) && (inv.amt_paid || 0) > 0" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px]" @click="matchPaidToReceipt(inv); dangerMenuId = null">Paid = receipt</button>
                 <button v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv) && (inv.amt_paid || 0) > 0" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px] text-rose-700" @click="clearInvoicePayment(inv); dangerMenuId = null">Payment hatao</button>
                 <button v-if="isInvoiceCancelled(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px]" @click="openUncancelModal(inv)">Un-cancel</button>
                 <button v-if="isInvoiceActive(inv) && auth.screenRole === 'owner'" type="button" class="pp-btn pp-btn-danger !py-0.5 text-[11px] disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="cancelInvoice(inv)">Cancel</button>
@@ -2813,6 +2832,7 @@ onMounted(async () => {
                       <button v-if="isInvoiceActive(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px] disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="editInvoice(inv); dangerMenuId = null">Edit</button>
                       <button v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="createNoteFromHistory(inv, 'CREDIT_NOTE'); dangerMenuId = null">Credit note</button>
                       <button v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="createNoteFromHistory(inv, 'DEBIT_NOTE'); dangerMenuId = null">Debit note</button>
+                      <button v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv) && (inv.amt_paid || 0) > 0" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="matchPaidToReceipt(inv); dangerMenuId = null">Paid = receipt</button>
                       <button v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv) && (inv.amt_paid || 0) > 0" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px] text-rose-700" @click="clearInvoicePayment(inv); dangerMenuId = null">Payment hatao</button>
                       <button v-if="isInvoiceCancelled(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="openUncancelModal(inv)">Un-cancel</button>
                       <button v-if="isInvoiceActive(inv) && auth.screenRole === 'owner'" type="button" class="pp-btn pp-btn-danger !py-0.5 !px-1.5 text-[11px] disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="cancelInvoice(inv)">Cancel</button>

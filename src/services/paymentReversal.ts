@@ -15,6 +15,39 @@ export function findCoveringPayVouchers(billId: string, vouchers: Voucher[]): Vo
   return out
 }
 
+const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100
+
+/** Cash plus write-off on this voucher. Does not look at the bill's amt_paid. */
+function voucherSettledAmount(voucher: Voucher) {
+  const isPayment = voucher.type === 'PAYMENT'
+  let money = 0
+  for (const entry of voucher.entries || []) {
+    const name = entry.accountName || ''
+    if (/bank|cash/i.test(name)) money += isPayment ? (entry.credit || 0) : (entry.debit || 0)
+    else if (/round\s*off/i.test(name)) money += isPayment ? (entry.credit || 0) : (entry.debit || 0)
+  }
+  return round2(money)
+}
+
+/**
+ * What receipts actually gave this bill. ALLOC amount wins.
+ * A voucher with no split counts only when it is that bill's own receipt.
+ * On-account cash with no bill tag is not included.
+ */
+export function allocatedReceiptOnBill(billId: string, vouchers: Voucher[]) {
+  let total = 0
+  for (const voucher of findCoveringPayVouchers(billId, vouchers)) {
+    const parts = parseAllocTag(voucher.narration || '')
+    const mine = parts.find((part) => part.id === billId)
+    if (mine) {
+      total += mine.amount
+      continue
+    }
+    if (String(voucher.ref_id || '') === `${billId}_PAY`) total += voucherSettledAmount(voucher)
+  }
+  return round2(total)
+}
+
 function uniqIds(ids: string[]): string[] {
   return [...new Set(ids.filter(Boolean))]
 }
@@ -111,8 +144,6 @@ export function planPurchasePaymentClear(
     hasCoveringVoucher: covering.length > 0,
   }
 }
-
-const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100
 
 export type ReceiptShrinkPlan =
   | { action: 'none' }

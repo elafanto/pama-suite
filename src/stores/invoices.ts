@@ -30,7 +30,7 @@ import {
   type PaymentExcessAction,
   type PaymentSettleReason,
 } from '@/services/partyPaymentAllocation'
-import { findCoveringPayVouchers, planInvoicePaymentClear } from '@/services/paymentReversal'
+import { allocatedReceiptOnBill, findCoveringPayVouchers, planInvoicePaymentClear } from '@/services/paymentReversal'
 import { resolvePaymentClearAction } from '@/services/paymentClear'
 import { isSalesMonthLocked, salesMonthLockMessage, salesPeriodFromDate } from '@/services/salesMonthLock'
 import { usePartyAdvanceStore } from '@/stores/partyAdvances'
@@ -643,6 +643,42 @@ export const useInvoiceStore = defineStore('invoices', () => {
     await load()
   }
 
+  /** Match the bill's paid figure to the receipt already saved. apply=false only previews. Never deletes a receipt. */
+  async function alignPaidToReceipt(id: string, apply = false) {
+    const existing = await repo.get(id)
+    if (!existing) throw new Error('Invoice nahi mili')
+    if (!isInvoiceActive(existing)) {
+      throw new Error(`Invoice ${existing.bill_no} cancelled/deleted — paid nahi badlega`)
+    }
+    const vouchers = await db.vouchers
+      .where('firm_id')
+      .equals(existing.firm_id)
+      .filter((v) => !v.is_deleted && (v.type === 'RECEIPT' || v.type === 'PAYMENT'))
+      .toArray()
+    if (!findCoveringPayVouchers(existing.id, vouchers).length) {
+      throw new Error(`${existing.bill_no} par receipt nahi mili. Paid nahi badla.`)
+    }
+    const receiptPaid = allocatedReceiptOnBill(existing.id, vouchers)
+    const nextPaid = money(Math.min(money(existing.grand_total), receiptPaid))
+    const previous = money(existing.amt_paid || 0)
+    const changed = Math.abs(nextPaid - previous) > 0.01
+    if (apply && changed) {
+      await repo.update(id, {
+        amt_paid: nextPaid,
+        pay_status: payStatusFromPaid(existing.grand_total, nextPaid),
+      })
+      await logActivity(
+        existing.firm_id,
+        'update',
+        'invoice',
+        id,
+        `Paid on ${existing.bill_no} set to receipt ₹${nextPaid.toFixed(2)} (was ₹${previous.toFixed(2)}). Receipt not deleted.`,
+      )
+      await load()
+    }
+    return { changed, previous, next: nextPaid, billNo: existing.bill_no }
+  }
+
   return {
     list,
     loaded,
@@ -656,5 +692,6 @@ export const useInvoiceStore = defineStore('invoices', () => {
     restore,
     recordPayment,
     clearPayment,
+    alignPaidToReceipt,
   }
 })
