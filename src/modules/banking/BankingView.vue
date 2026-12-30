@@ -6,7 +6,6 @@ import { numberToWords } from '@/services/numberToWords'
 import { getPendingRTGS, clearPendingRTGS } from '@/services/rtgsBridge'
 import PpModal from '@/components/PpModal.vue'
 import BankReconcilePanel from '@/modules/banking/BankReconcilePanel.vue'
-import PartyAdvancesPanel from '@/modules/banking/PartyAdvancesPanel.vue'
 import { fetchIfscDetails, findPartyBankDetails, isValidIfsc } from '@/services/partyLookup'
 
 interface SavedBene {
@@ -33,7 +32,7 @@ const purpose = ref(localStorage.getItem('pama_rtgs_purpose') || 'procurement of
 const BANK_EMAIL_KEY = 'pama_bank_email'
 const bankEmail = ref(localStorage.getItem(BANK_EMAIL_KEY) || 'ubijaspur@unionbankofindia.co.in')
 const autoOpenGmail = ref(localStorage.getItem('pama_rtgs_auto_gmail') !== '0')
-const bankingTab = ref<'rtgs' | 'reconcile' | 'advances'>('rtgs')
+const bankingTab = ref<'rtgs' | 'reconcile'>('rtgs')
 const showAccounts = ref(false)
 const partiesWithBank = computed(() => partyStore.list.filter((x) => x.acno && !x.is_deleted))
 
@@ -520,11 +519,9 @@ onMounted(async () => {
     <div class="flex gap-2 overflow-x-auto pb-1">
       <button type="button" class="pp-btn shrink-0 !py-1.5 text-sm" :class="bankingTab === 'rtgs' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="bankingTab = 'rtgs'">RTGS</button>
       <button type="button" class="pp-btn shrink-0 !py-1.5 text-sm" :class="bankingTab === 'reconcile' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="bankingTab = 'reconcile'">Match</button>
-      <button type="button" class="pp-btn shrink-0 !py-1.5 text-sm" :class="bankingTab === 'advances' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="bankingTab = 'advances'">Advance</button>
     </div>
 
     <BankReconcilePanel v-if="bankingTab === 'reconcile'" />
-    <PartyAdvancesPanel v-else-if="bankingTab === 'advances'" />
 
     <template v-else-if="bankingTab === 'rtgs'">
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
