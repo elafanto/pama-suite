@@ -1,6 +1,5 @@
 import { isInvoiceActive } from '@/services/invoiceStatus'
 import { isOnAccountVoucher, parseOnAccountRef, settlementHeadline, type SettlementLine } from '@/services/onAccount'
-import { isLegacyOnAccount } from '@/services/legacyPaymentMigration'
 import {
   isCustomerCreditDoc,
   isCustomerDebitDoc,
@@ -288,11 +287,13 @@ function partyGroupKey(row: Omit<PartyLedgerRow, 'balance'>) {
 }
 
 interface FifoBillMeta {
+  rowId: string
   date: string
   refNo: string
   amount: number
   remaining: number
   locked: boolean
+  hold: boolean
   kind: 'opening' | 'bill'
   partyId: string | null
   partyName: string
@@ -302,6 +303,7 @@ interface FifoBillMeta {
 interface FifoAllocState {
   billOrder: string[]
   billRemaining: Map<string, number>
+  heldRemaining: Map<string, number>
   creditPool: number
   onacctPool: number
   lockedBills: Set<string>
@@ -312,6 +314,7 @@ function createFifoState(): FifoAllocState {
   return {
     billOrder: [],
     billRemaining: new Map(),
+    heldRemaining: new Map(),
     creditPool: 0,
     onacctPool: 0,
     lockedBills: new Set(),
@@ -364,11 +367,17 @@ function applyOnacct(state: FifoAllocState) {
   }
 }
 
-function addBillToFifo(state: FifoAllocState, billId: string, amount: number, locked = false) {
+function addBillToFifo(state: FifoAllocState, billId: string, amount: number, locked = false, hold = false) {
   if (amount <= 0.01) return
   if (locked) state.lockedBills.add(billId)
+  const rounded = round2(amount)
+  if (hold) {
+    state.heldRemaining.set(billId, rounded)
+    markRemaining(state, billId, rounded)
+    return
+  }
   state.billOrder.push(billId)
-  state.billRemaining.set(billId, round2(amount))
+  state.billRemaining.set(billId, rounded)
   applyFifoCredits(state)
   applyOnacct(state)
 }
@@ -379,18 +388,14 @@ function addCreditToFifo(state: FifoAllocState, amount: number) {
   applyFifoCredits(state)
 }
 
-function addOnacctCredit(state: FifoAllocState, amount: number) {
-  if (amount <= 0.01) return
-  state.onacctPool = round2(state.onacctPool + amount)
-  applyOnacct(state)
-}
-
 function partyOutstandingFromFifo(state: FifoAllocState) {
-  return round2(state.billOrder.reduce((sum, billId) => sum + (state.billRemaining.get(billId) || 0), 0))
+  const open = state.billOrder.reduce((sum, billId) => sum + (state.billRemaining.get(billId) || 0), 0)
+  const held = [...state.heldRemaining.values()].reduce((sum, amount) => sum + amount, 0)
+  return round2(open + held)
 }
 
 function billOutstandingFromFifo(state: FifoAllocState, billId: string) {
-  return round2(state.billRemaining.get(billId) || 0)
+  return round2(state.billRemaining.get(billId) || state.heldRemaining.get(billId) || 0)
 }
 
 function payStatusFromOutstanding(docAmount: number, outstanding: number) {
@@ -399,11 +404,12 @@ function payStatusFromOutstanding(docAmount: number, outstanding: number) {
   return 'UNPAID'
 }
 
-/** Bills raise FIFO remaining; receipts/payments/write-offs/open advances reduce it. On-account cash skips locked-month bills. */
+/** Bills raise FIFO remaining. Every receipt, on-account, write-off and credit note reduces it, including locked months. Hold bills are skipped. */
 function applyRowToFifo(
   fifo: FifoAllocState,
   row: Omit<PartyLedgerRow, 'balance'>,
   lockedBillIds: Set<string>,
+  heldBillIds: Set<string>,
 ) {
   const isOpening = row.id.endsWith('-opening')
   const isBillRow = row.id.endsWith(':bill') || isOpening
@@ -412,20 +418,23 @@ function applyRowToFifo(
 
   if (isBillRow) {
     const locked = lockedBillIds.has(row.id)
+    const hold = heldBillIds.has(row.id)
     const amount = row.mode === 'customer' ? (row.debit > 0 ? row.debit : 0) : (row.credit > 0 ? row.credit : 0)
     if (amount > 0) {
       fifo.billMeta.set(row.id, {
+        rowId: row.id,
         date: row.date,
         refNo: row.refNo,
         amount,
         remaining: amount,
         locked,
+        hold,
         kind: isOpening ? 'opening' : 'bill',
         partyId: row.partyId,
         partyName: row.partyName,
         mode: row.mode,
       })
-      addBillToFifo(fifo, row.id, amount, locked)
+      addBillToFifo(fifo, row.id, amount, locked, hold)
     } else if (row.mode === 'customer' && row.credit > 0) {
       addCreditToFifo(fifo, row.credit)
     }
@@ -434,9 +443,7 @@ function applyRowToFifo(
 
   if (isOnacct) {
     const amount = row.mode === 'customer' ? row.credit : row.debit
-    if (isLegacyOnAccount(row.narration)) addCreditToFifo(fifo, amount)
-    else if (row.mode === 'customer') addOnacctCredit(fifo, row.credit)
-    else addCreditToFifo(fifo, row.debit)
+    addCreditToFifo(fifo, amount)
     return
   }
 
@@ -448,6 +455,7 @@ function applyRowToFifo(
 function enrichRowsWithBalanceAndOutstanding(
   rows: Omit<PartyLedgerRow, 'balance'>[],
   lockedBillIds: Set<string>,
+  heldBillIds: Set<string>,
 ): PartyLedgerRow[] {
   const balanceByGroup = new Map<string, number>()
   const fifoByGroup = new Map<string, FifoAllocState>()
@@ -466,21 +474,26 @@ function enrichRowsWithBalanceAndOutstanding(
     const isBillRow = row.id.endsWith(':bill') || row.id.endsWith('-opening')
     const isPaymentRow = row.id.endsWith(':paid') || row.id.endsWith(':writeoff') || row.id.includes(':apply:') || row.id.endsWith(':onacct')
 
-    applyRowToFifo(fifo, row, lockedBillIds)
+    applyRowToFifo(fifo, row, lockedBillIds, heldBillIds)
 
     let outstanding = row.outstanding
     let payStatus = row.payStatus
 
     if (isBillRow) {
       outstanding = billOutstandingFromFifo(fifo, row.id)
-      payStatus = payStatusFromOutstanding(row.amount, outstanding)
+      payStatus = heldBillIds.has(row.id) && outstanding > 0.01
+        ? 'UNPAID'
+        : payStatusFromOutstanding(row.amount, outstanding)
     } else if (isPaymentRow) {
       outstanding = partyOutstandingFromFifo(fifo)
       payStatus = outstanding <= 0.01 ? 'PAID' : 'PARTIAL'
     }
-    // Advance rows keep remaining-as-outstanding from build; they still feed FIFO above.
 
-    return { ...row, balance: next, outstanding, payStatus }
+    const livePaid = (row.debit > 0 || (row.mode === 'vendor' && row.credit > 0))
+      ? round2(Math.max(0, row.amount - outstanding))
+      : row.paid
+
+    return { ...row, balance: next, outstanding, payStatus, paid: livePaid }
   })
 
   // Historical status: use running FIFO after each row (Tally/Zoho style).
@@ -493,6 +506,7 @@ function groupClosings(
   rows: PartyLedgerRow[],
   filters: PartyLedgerFilters,
   lockedBillIds: Set<string>,
+  heldBillIds: Set<string>,
 ): { closings: PartyLedgerClosing[]; settlements: PartySettlement[] } {
   const asOf = statementAsOf(filters)
   const last = new Map<string, PartyLedgerRow>()
@@ -505,8 +519,8 @@ function groupClosings(
       fifoByGroup.set(key, createFifoState())
       order.push(key)
     }
-    applyRowToFifo(fifoByGroup.get(key)!, row, lockedBillIds)
     if (asOf && row.date > asOf) continue
+    applyRowToFifo(fifoByGroup.get(key)!, row, lockedBillIds, heldBillIds)
     last.set(key, row)
   }
 
@@ -533,6 +547,8 @@ function groupClosings(
         amount: line.amount,
         remaining: line.remaining,
         locked: line.locked,
+        hold: line.hold,
+        billId: line.kind === 'bill' ? line.rowId.replace(/:bill$/, '') : undefined,
         kind: line.kind,
       }))
     const advance = round2(state.creditPool + state.onacctPool)
@@ -610,9 +626,9 @@ export function buildPartyLedger(
   const seenDocs = new Set<string>()
   const invoiceById = new Map(invoices.map((i) => [i.id, i]))
   const purchaseById = new Map(purchases.map((p) => [p.id, p]))
-  const billsCoveredByVoucher = new Set<string>()
   const lockedMonths = new Set(extras?.lockedSalesMonths || [])
   const lockedBillIds = new Set<string>()
+  const heldBillIds = new Set<string>()
   const openingDate = (party: Party) => (party.opening_date || '2000-04-01').slice(0, 10)
 
   for (const party of extras?.parties || []) {
@@ -670,11 +686,9 @@ export function buildPartyLedger(
       if (!matchesParty(inv.party_id, inv.party_name, filters)) continue
 
       const amount = round2(inv.grand_total)
-      const paid = round2(inv.amt_paid)
       const isCreditNote = isCustomerCreditDoc(inv)
-      const docOutstanding = isCreditNote ? round2(-amount) : round2(Math.max(0, amount - Math.min(paid, amount)))
+      const docOutstanding = isCreditNote ? round2(-amount) : amount
       const filterOutstanding = Math.abs(docOutstanding)
-      if (filters.pendingOnly && filterOutstanding <= 0.01) continue
       if (!inAmountRange(amount, filterOutstanding, filters)) continue
 
       seenDocs.add(`invoice:${inv.id}`)
@@ -688,9 +702,9 @@ export function buildPartyLedger(
         partyId: inv.party_id,
         partyName: inv.party_name || 'Unknown',
         amount,
-        paid,
+        paid: 0,
         outstanding: docOutstanding,
-        payStatus: inv.pay_status,
+        payStatus: inv.payment_hold && !isCreditNote ? 'UNPAID' : inv.pay_status,
       }
 
       entries.push({
@@ -701,6 +715,7 @@ export function buildPartyLedger(
         debit: isCreditNote ? 0 : amount,
         credit: isCreditNote ? amount : 0,
       })
+      if (!isCreditNote && inv.payment_hold) heldBillIds.add(`${inv.id}:bill`)
       if (!isCreditNote && lockedMonths.has(String(inv.date || '').slice(0, 7))) {
         lockedBillIds.add(`${inv.id}:bill`)
       }
@@ -714,10 +729,7 @@ export function buildPartyLedger(
       if (!matchesParty(pur.supplier_id, pur.supplier_name, filters)) continue
 
       const amount = round2(pur.grand_total)
-      const paid = round2(pur.amt_paid)
-      const outstanding = round2(Math.max(0, amount - Math.min(paid, amount)))
-      if (filters.pendingOnly && outstanding <= 0.01) continue
-      if (!inAmountRange(amount, outstanding, filters)) continue
+      if (!inAmountRange(amount, amount, filters)) continue
 
       seenDocs.add(`purchase:${pur.id}`)
       const base = {
@@ -729,8 +741,8 @@ export function buildPartyLedger(
         partyId: pur.supplier_id,
         partyName: pur.supplier_name || 'Unknown',
         amount,
-        paid,
-        outstanding,
+        paid: 0,
+        outstanding: amount,
         payStatus: pur.pay_status,
       }
 
@@ -816,8 +828,6 @@ export function buildPartyLedger(
       refNo = coveredIds.length > 1 ? `LUMP-${(primaryId || v.id).slice(0, 6)}` : (livePrimary?.bill_no || billNos || v.voucher_no)
       docId = primaryId || sample.id
     }
-
-    for (const id of coveredIds) billsCoveredByVoucher.add(`${mode}:${id}`)
 
     const cash = voucherBankCash(v, mode)
     const writeOff = voucherWriteOffAmount(v)
@@ -907,42 +917,7 @@ export function buildPartyLedger(
   }
 
   const warnings: string[] = []
-  let unvouchered = 0
-  for (const adv of advances) {
-    if (adv.firm_id !== filters.firmId || adv.is_deleted || adv.status === 'reversed') continue
-    for (const app of adv.applications || []) {
-      if (round2(app.amount) <= 0.01) continue
-      if (app.bill_kind === 'purchase') billsCoveredByVoucher.add(`vendor:${app.bill_id}`)
-      else billsCoveredByVoucher.add(`customer:${app.bill_id}`)
-    }
-  }
-  const warnUnvouchered = (label: string, billNo: string, paid: number) => {
-    unvouchered = round2(unvouchered + paid)
-    warnings.push(`${label} ${billNo}: ₹${paid.toLocaleString('en-IN')} bill par paid hai, lekin voucher nahi. Repair Payments se banao. Yeh paisa credit mat samjho.`)
-  }
-
-  if (filters.mode === 'customer' || filters.mode === 'both') {
-    for (const inv of invoices) {
-      if (inv.firm_id !== filters.firmId || !isInvoiceActive(inv) || isCustomerCreditDoc(inv)) continue
-      if (!isCustomerDebitDoc(inv)) continue
-      if (!matchesParty(inv.party_id, inv.party_name, filters)) continue
-      const paid = round2(inv.amt_paid)
-      if (paid <= 0.01) continue
-      if (billsCoveredByVoucher.has(`customer:${inv.id}`)) continue
-      warnUnvouchered('Invoice', inv.bill_no, paid)
-    }
-  }
-
-  if (filters.mode === 'vendor' || filters.mode === 'both') {
-    for (const pur of purchases) {
-      if (pur.firm_id !== filters.firmId || pur.is_deleted) continue
-      if (!matchesParty(pur.supplier_id, pur.supplier_name, filters)) continue
-      const paid = round2(pur.amt_paid)
-      if (paid <= 0.01) continue
-      if (billsCoveredByVoucher.has(`vendor:${pur.id}`)) continue
-      warnUnvouchered('Purchase', pur.bill_no || pur.id.slice(0, 8), paid)
-    }
-  }
+  const unvouchered = 0
 
   for (const adv of advances) {
     if (adv.firm_id !== filters.firmId || adv.is_deleted || adv.status === 'reversed') continue
@@ -981,8 +956,6 @@ export function buildPartyLedger(
       if (applied <= 0.01) continue
       const appMode = app.bill_kind === 'purchase' ? 'vendor' as const : 'customer' as const
       if (filters.mode !== 'both' && filters.mode !== appMode) continue
-      if (appMode === 'customer') billsCoveredByVoucher.add(`customer:${app.bill_id}`)
-      else billsCoveredByVoucher.add(`vendor:${app.bill_id}`)
       entries.push({
         id: `${adv.id}:apply:${app.bill_id}`,
         docId: app.bill_id,
@@ -1005,9 +978,15 @@ export function buildPartyLedger(
   }
 
   const sorted = entries.sort(compareLedgerRows)
-  const enriched = enrichRowsWithBalanceAndOutstanding(sorted, lockedBillIds)
-  const rows = enriched.filter((row) => inDateRange(row.date, filters))
-  const grouped = groupClosings(enriched, filters, lockedBillIds)
+  const enriched = enrichRowsWithBalanceAndOutstanding(sorted, lockedBillIds, heldBillIds)
+  const rows = enriched.filter((row) => {
+    if (!inDateRange(row.date, filters)) return false
+    if (!filters.pendingOnly) return true
+    const isDoc = row.id.endsWith(':bill') || row.id.endsWith('-opening')
+    if (!isDoc) return true
+    return Math.abs(row.outstanding) > 0.01
+  })
+  const grouped = groupClosings(enriched, filters, lockedBillIds, heldBillIds)
   const closings = grouped.closings
 
   const totals = rows.reduce<PartyLedgerTotals>(

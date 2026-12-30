@@ -89,7 +89,7 @@ describe('on account receipts leave old bill payments alone', () => {
     expect(lines.find((line) => line.refNo === 'INV-2')?.remaining).toBe(5000)
   })
 
-  it('covers opening before bills, and skips a locked month', () => {
+  it('covers a locked month with the same FIFO as an open month', () => {
     const bills = [
       invoice({ id: 'old', bill_no: 'INV-OLD', date: '2026-11-15', grand_total: 8000 }),
       invoice({ id: 'new', bill_no: 'INV-NEW', date: '2026-12-10', grand_total: 3000 }),
@@ -102,9 +102,23 @@ describe('on account receipts leave old bill payments alone', () => {
     expect(result.totals.balance).toBe(4000)
     const lines = result.settlements[0]?.lines || []
     expect(lines.find((line) => line.refNo === 'OPENING')?.remaining).toBe(0)
+    expect(lines.find((line) => line.refNo === 'INV-OLD')?.remaining).toBe(1000)
+    expect(lines.find((line) => line.refNo === 'INV-NEW')?.remaining).toBe(3000)
+    expect(result.settlements[0]?.headline || '').not.toContain('Locked month')
+  })
+
+  it('leaves a held bill unpaid and pays the next one', () => {
+    const bills = [
+      invoice({ id: 'old', bill_no: 'INV-OLD', date: '2026-07-01', grand_total: 8000, payment_hold: true }),
+      invoice({ id: 'new', bill_no: 'INV-NEW', date: '2026-08-01', grand_total: 3000 }),
+    ]
+    const result = buildPartyLedger(bills, [], { firmId, mode: 'customer', partyId: 'p1' }, [onAccount(3000)], [], {
+      parties: [party()],
+    })
+    const lines = result.settlements[0]?.lines || []
     expect(lines.find((line) => line.refNo === 'INV-OLD')?.remaining).toBe(8000)
     expect(lines.find((line) => line.refNo === 'INV-NEW')?.remaining).toBe(0)
-    expect(result.settlements[0]?.headline).toContain('Locked month')
+    expect(result.settlements[0]?.headline || '').toContain('hold')
   })
 
   it('formats the settlement line', () => {

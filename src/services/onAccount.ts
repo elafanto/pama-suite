@@ -42,6 +42,9 @@ export interface SettlementLine {
   amount: number
   remaining: number
   locked: boolean
+  hold?: boolean
+  /** Invoice or purchase id. Opening lines omit this. */
+  billId?: string
   kind: 'opening' | 'bill'
 }
 
@@ -66,8 +69,8 @@ export function settlementHeadline(lines: SettlementLine[], advance: number) {
     parts.push(`${nextOpen.refNo} se khula, ${inr(nextOpen.remaining)} baaki`)
   }
 
-  const lockedOpen = open.filter((line) => line.locked).length
-  if (lockedOpen > 0) parts.push(`Locked month ke ${lockedOpen} bill is receipt se nahi kate`)
+  const held = bills.filter((line) => line.hold && line.remaining > 0.01)
+  if (held.length) parts.push(`${held.map((line) => line.refNo).join(', ')} hold par hai, FIFO ne chhoda`)
   if (advance > 0.01) parts.push(`Advance ${inr(advance)}`)
   return parts.join('. ') || 'Abhi koi bill nahi'
 }

@@ -50,7 +50,8 @@ import {
 import { listItemStockMovements } from '@/services/inventoryLedger'
 import { computeStock, findStockRowForLine } from '@/services/stock'
 import { billUpdatesStock } from '@/services/billStock'
-import { describeBillCancelMoney } from '@/services/paymentReversal'
+import { describeBillCancelMoney, findCoveringPayVouchers } from '@/services/paymentReversal'
+import { fifoShiftText, liveCustomerSettlements, livePayMap, settlementForParty } from '@/services/livePayStatus'
 import { gstrBillHistoryLabel } from '@/services/gstrExport'
 import { periodLabelYm, salesMonthLockMessage, salesPeriodFromDate } from '@/services/salesMonthLock'
 import { isInvoiceActive, isInvoiceCancelled } from '@/services/invoiceStatus'
@@ -117,7 +118,7 @@ const lockMonth = ref(new Date().toISOString().slice(0, 7))
 const formMonthLocked = computed(() => firmStore.isSalesLocked(form.date))
 const lockMonthLocked = computed(() => firmStore.isSalesLocked(lockMonth.value))
 const lockedMonthsList = computed(() => firmStore.lockedSalesMonths)
-const statusFilter = ref<'all' | PayStatus | 'cancelled'>('all')
+const statusFilter = ref<'all' | PayStatus | 'HOLD' | 'cancelled'>('all')
 const hideCancelled = ref(false)
 function monthBounds(d = new Date()) {
   const y = d.getFullYear()
@@ -362,7 +363,7 @@ const partyBillHint = computed(() => {
   const open = bills
     .map((inv) => ({
       billNo: inv.bill_no,
-      due: Math.round(Math.max(0, inv.grand_total - (inv.amt_paid || 0)) * 100) / 100,
+      due: historyDue(inv),
       paidOn: inv.last_payment_date || '',
     }))
     .filter((row) => row.due > 0.01)
@@ -1019,9 +1020,42 @@ const buyerTaxMissing = computed(() => {
   return !gst
 })
 
+const liveSettlements = computed(() => liveCustomerSettlements({
+  firmId: firmStore.activeFirmId,
+  invoices: invoiceStore.list,
+  purchases: purchaseStore.list,
+  vouchers: accountingStore.vouchers,
+  advances: partyAdvanceStore.list,
+  parties: partyStore.list,
+  lockedSalesMonths: firmStore.lockedSalesMonths,
+}))
+
+const livePay = computed(() => livePayMap(liveSettlements.value))
+
+function billPay(inv: Invoice) {
+  return livePay.value.get(inv.id) || {
+    paid: 0,
+    remaining: Math.round((inv.grand_total || 0) * 100) / 100,
+    status: inv.payment_hold ? 'HOLD' as const : 'UNPAID' as const,
+    amount: inv.grand_total || 0,
+  }
+}
+
 function historyDue(inv: Invoice) {
   if (hidesBillReceivable(inv)) return 0
-  return Math.round(((inv.grand_total || 0) - (inv.amt_paid || 0)) * 100) / 100
+  return billPay(inv).remaining
+}
+
+function historyPaid(inv: Invoice) {
+  if (hidesBillReceivable(inv)) return 0
+  return billPay(inv).paid
+}
+
+function historyStatus(inv: Invoice) {
+  if (isInvoiceCancelled(inv)) return 'CANCELLED'
+  if (isDeliveryChallan(inv)) return 'JOB'
+  if (isCreditNote(inv)) return 'CN'
+  return billPay(inv).status
 }
 
 function openQuickCust() {
@@ -1153,7 +1187,21 @@ async function cancelInvoice(inv: Invoice) {
     + `• Print/PDF pe CANCELLED watermark\n`
     + `• Ledger + stock reverse\n`
     + `• Bill number reserved (GSTR Table 13 cancelled)\n\n`
-    + describeBillCancelMoney(inv.id, accountingStore.vouchers).summary,
+    + describeBillCancelMoney(inv.id, accountingStore.vouchers).summary
+    + '\n'
+    + (fifoShiftText(
+      settlementForParty(liveSettlements.value, inv.party_id),
+      settlementForParty(liveCustomerSettlements({
+        firmId: firmStore.activeFirmId,
+        invoices: invoiceStore.list,
+        purchases: purchaseStore.list,
+        vouchers: accountingStore.vouchers,
+        advances: partyAdvanceStore.list,
+        parties: partyStore.list,
+        lockedSalesMonths: firmStore.lockedSalesMonths,
+        omitInvoiceId: inv.id,
+      }), inv.party_id),
+    ) || 'Is bill ka hissa agle bills par FIFO se chala jayega.'),
   )) return
   try {
     await invoiceStore.cancel(inv.id)
@@ -1281,7 +1329,7 @@ function sharePDFViaEmail() {
   } catch { /* continue to email */ }
   const subject = encodeURIComponent(`Invoice ${inv.bill_no} — ${firm.name}`)
   const body = encodeURIComponent(
-    `Dear ${inv.party_name},\n\nPlease find attached invoice ${inv.bill_no} dated ${inv.date}.\n\nTotal Amount: ₹${n2(inv.grand_total)}\nPayment Status: ${inv.pay_status}\n\nKindly attach the downloaded PDF before sending.\n\nThank you.`,
+    `Dear ${inv.party_name},\n\nPlease find attached invoice ${inv.bill_no} dated ${inv.date}.\n\nTotal Amount: ₹${n2(inv.grand_total)}\nPayment Status: ${historyStatus(inv)}\n\nKindly attach the downloaded PDF before sending.\n\nThank you.`,
   )
   const to = inv.party_snapshot?.email || ''
   window.location.href = `mailto:${to}?subject=${subject}&body=${body}`
@@ -1590,7 +1638,7 @@ const filteredInvoicesBase = computed(() => {
       if (!isInvoiceCancelled(inv)) return false
     } else if (statusFilter.value !== 'all') {
       // Challan / credit note are not receivables — keep them out of Paid/Partial/Unpaid filters
-      if (hidesBillReceivable(inv) || inv.pay_status !== statusFilter.value) return false
+      if (hidesBillReceivable(inv) || historyStatus(inv) !== statusFilter.value) return false
     }
     if (histFrom.value && inv.date < histFrom.value) return false
     if (histTo.value && inv.date > histTo.value) return false
@@ -1607,11 +1655,9 @@ const filteredInvoices = salesSort.sortedFrom(filteredInvoicesBase, {
   bill_no: (r) => lastBillSerial(r.bill_no),
   party_name: (r) => r.party_name,
   grand_total: (r) => r.grand_total,
-  amt_paid: (r) => (hidesBillReceivable(r) ? 0 : r.amt_paid || 0),
-  outstanding: (r) => (hidesBillReceivable(r) ? 0 : r.grand_total - (r.amt_paid || 0)),
-  pay_status: (r) => (
-    isDeliveryChallan(r) ? 'CHALLAN' : isCreditNote(r) ? 'CREDIT_NOTE' : r.pay_status
-  ),
+  amt_paid: (r) => historyPaid(r),
+  outstanding: (r) => historyDue(r),
+  pay_status: (r) => historyStatus(r),
 })
 
 // Outstanding payment recorder modal actions
@@ -1622,7 +1668,7 @@ function openPaymentModal(inv: Invoice) {
       : 'Is document pe payment record nahi hota.')
   }
   payInvoiceId.value = inv.id
-  const outstanding = inv.grand_total - inv.amt_paid
+  const outstanding = historyDue(inv)
   payAmount.value = outstanding > 0 ? parseFloat(outstanding.toFixed(2)) : 0
   payDate.value = new Date().toISOString().slice(0, 10)
   payNote.value = ''
@@ -1648,7 +1694,7 @@ const payOpenAdvance = computed(() => {
 const payPrimaryOutstanding = computed(() => {
   const inv = payInvoice.value
   if (!inv) return 0
-  return Math.round(Math.max(0, inv.grand_total - (inv.amt_paid || 0)) * 100) / 100
+  return billPay(inv).remaining
 })
 
 const payAdvanceSlice = computed(() => {
@@ -1694,34 +1740,46 @@ const payPreview = computed(() => {
   }
 })
 
-async function matchPaidToReceipt(inv: Invoice) {
+async function togglePaymentHold(inv: Invoice) {
   try {
-    const preview = await invoiceStore.alignPaidToReceipt(inv.id, false)
-    if (!preview.changed) {
-      alert(`${preview.billNo} ka paid pehle se receipt jitna hai: ₹${preview.next.toLocaleString('en-IN')}`)
-      return
-    }
-    const ok = confirm(
-      `${preview.billNo}\n\nPaid abhi ₹${preview.previous.toLocaleString('en-IN')} hai.\nReceipt ₹${preview.next.toLocaleString('en-IN')} hai.\n\nPaid ko receipt jitna karun?\nReceipt delete nahi hogi. Bill amount nahi badlega.`,
-    )
-    if (!ok) return
-    await invoiceStore.alignPaidToReceipt(inv.id, true)
-    alert(`${preview.billNo} ka paid ab ₹${preview.next.toLocaleString('en-IN')} hai.`)
+    await invoiceStore.setPaymentHold(inv.id, !inv.payment_hold)
   } catch (err: any) {
-    alert(err?.message || 'Paid match fail')
+    alert(err?.message || 'Hold fail')
   }
 }
 
 async function clearInvoicePayment(inv: Invoice) {
-  if ((inv.amt_paid || 0) <= 0) return
+  const covering = findCoveringPayVouchers(inv.id, accountingStore.vouchers)
+    .slice()
+    .sort((a, b) => b.date.localeCompare(a.date) || (b.updated_at || '').localeCompare(a.updated_at || ''))
+  const target = covering[0]
+  if (!target) {
+    alert(`${inv.bill_no} is bill ki apni receipt nahi hai. Paid party ki on-account receipt se bana hai. Use Party Ledger mein Hatao se hatao.`)
+    return
+  }
+  const after = liveCustomerSettlements({
+    firmId: firmStore.activeFirmId,
+    invoices: invoiceStore.list,
+    purchases: purchaseStore.list,
+    vouchers: accountingStore.vouchers,
+    advances: partyAdvanceStore.list,
+    parties: partyStore.list,
+    lockedSalesMonths: firmStore.lockedSalesMonths,
+    omitVoucherId: target.id,
+  })
+  const shift = fifoShiftText(
+    settlementForParty(liveSettlements.value, inv.party_id),
+    settlementForParty(after, inv.party_id),
+  )
   const ok = confirm(
-    `Invoice ${inv.bill_no} ki latest receipt reverse karein?\n\n`
-    + 'Sirf us ek receipt ki amount bills se kategi. Baaki receipts rahengi.',
+    `${inv.bill_no} ki receipt ${target.voucher_no || ''} hatani hai?\n\n`
+    + (shift || 'Bachi receipts se status khud banega.')
+    + '\n\nBill amount nahi badlega. Lock bhi status nahi rokega.',
   )
   if (!ok) return
   try {
-    await invoiceStore.clearPayment(inv.id)
-    alert('Payment removed.')
+    await invoiceStore.clearPayment(inv.id, target.id)
+    alert('Receipt hat gayi. Status dubara ban gaya.')
   } catch (err: any) {
     alert(err?.message || 'Payment remove fail')
   }
@@ -2621,6 +2679,7 @@ onMounted(async () => {
           <option value="PAID">Paid</option>
           <option value="PARTIAL">Partial</option>
           <option value="UNPAID">Unpaid</option>
+          <option value="HOLD">Hold</option>
           <option value="cancelled">Cancelled only</option>
         </select>
         <label class="inline-flex items-center gap-1.5 text-xs text-slate-600 self-center">
@@ -2712,8 +2771,8 @@ onMounted(async () => {
                 <button v-if="isInvoiceActive(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px] disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="editInvoice(inv); dangerMenuId = null">Edit</button>
                 <button v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px]" @click="createNoteFromHistory(inv, 'CREDIT_NOTE'); dangerMenuId = null">Credit note</button>
                 <button v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px]" @click="createNoteFromHistory(inv, 'DEBIT_NOTE'); dangerMenuId = null">Debit note</button>
-                <button v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv) && (inv.amt_paid || 0) > 0" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px]" @click="matchPaidToReceipt(inv); dangerMenuId = null">Paid = receipt</button>
-                <button v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv) && (inv.amt_paid || 0) > 0" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px] text-rose-700" @click="clearInvoicePayment(inv); dangerMenuId = null">Payment hatao</button>
+                <button v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px]" @click="togglePaymentHold(inv); dangerMenuId = null">{{ inv.payment_hold ? 'Hold hatao' : 'Hold' }}</button>
+                <button v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv) && historyPaid(inv) > 0.01" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px] text-rose-700" @click="clearInvoicePayment(inv); dangerMenuId = null">Payment hatao</button>
                 <button v-if="isInvoiceCancelled(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px]" @click="openUncancelModal(inv)">Un-cancel</button>
                 <button v-if="isInvoiceActive(inv) && auth.screenRole === 'owner'" type="button" class="pp-btn pp-btn-danger !py-0.5 text-[11px] disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="cancelInvoice(inv)">Cancel</button>
                 <button v-if="auth.screenRole === 'owner'" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px] text-red-700 disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="openHardDeleteModal(inv)">Hard delete</button>
@@ -2776,7 +2835,7 @@ onMounted(async () => {
               </td>
               <td class="px-1.5 py-1 text-right font-semibold whitespace-nowrap">₹{{ inv.grand_total.toLocaleString('en-IN') }}</td>
               <td class="px-1.5 py-1 text-right whitespace-nowrap" :class="hidesBillReceivable(inv) ? 'text-slate-400' : 'text-emerald-600'">
-                {{ hidesBillReceivable(inv) ? '—' : `₹${(inv.amt_paid || 0).toLocaleString('en-IN')}` }}
+                {{ hidesBillReceivable(inv) ? '—' : `₹${historyPaid(inv).toLocaleString('en-IN')}` }}
               </td>
               <td
                 class="px-1.5 py-1 text-right font-semibold whitespace-nowrap"
@@ -2791,9 +2850,10 @@ onMounted(async () => {
                 <span
                   v-else
                   :class="['pp-badge text-[10px]',
-                    inv.pay_status === 'PAID' ? 'bg-emerald-100 text-emerald-700' :
-                    inv.pay_status === 'PARTIAL' ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700']"
-                >{{ inv.pay_status }}</span>
+                    historyStatus(inv) === 'PAID' ? 'bg-emerald-100 text-emerald-700' :
+                    historyStatus(inv) === 'PARTIAL' ? 'bg-amber-100 text-amber-700' :
+                    historyStatus(inv) === 'HOLD' ? 'bg-slate-200 text-slate-700' : 'bg-red-100 text-red-700']"
+                >{{ historyStatus(inv) }}</span>
               </td>
               <td class="px-1.5 py-1 text-center">
                 <button
@@ -2832,8 +2892,8 @@ onMounted(async () => {
                       <button v-if="isInvoiceActive(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px] disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="editInvoice(inv); dangerMenuId = null">Edit</button>
                       <button v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="createNoteFromHistory(inv, 'CREDIT_NOTE'); dangerMenuId = null">Credit note</button>
                       <button v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="createNoteFromHistory(inv, 'DEBIT_NOTE'); dangerMenuId = null">Debit note</button>
-                      <button v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv) && (inv.amt_paid || 0) > 0" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="matchPaidToReceipt(inv); dangerMenuId = null">Paid = receipt</button>
-                      <button v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv) && (inv.amt_paid || 0) > 0" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px] text-rose-700" @click="clearInvoicePayment(inv); dangerMenuId = null">Payment hatao</button>
+                      <button v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="togglePaymentHold(inv); dangerMenuId = null">{{ inv.payment_hold ? 'Hold hatao' : 'Hold' }}</button>
+                      <button v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv) && historyPaid(inv) > 0.01" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px] text-rose-700" @click="clearInvoicePayment(inv); dangerMenuId = null">Payment hatao</button>
                       <button v-if="isInvoiceCancelled(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="openUncancelModal(inv)">Un-cancel</button>
                       <button v-if="isInvoiceActive(inv) && auth.screenRole === 'owner'" type="button" class="pp-btn pp-btn-danger !py-0.5 !px-1.5 text-[11px] disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="cancelInvoice(inv)">Cancel</button>
                       <button v-if="auth.screenRole === 'owner'" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px] text-red-700 disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="openHardDeleteModal(inv)">Hard delete</button>

@@ -85,7 +85,7 @@ describe('party ledger lump sum allocation', () => {
     expect(result.totals.balance).toBe(230633)
     expect(result.totals.outstanding).toBe(230633)
     expect(result.rows.filter((row) => row.id.endsWith(':paid'))).toHaveLength(0)
-    expect(result.warnings.some((w) => w.includes('INV-0018'))).toBe(true)
+    expect(result.warnings.some((w) => w.includes('INV-0018'))).toBe(false)
 
     const inv19Bill = result.rows.find((row) => row.id === 'inv-19:bill')
     const inv21Bill = result.rows.find((row) => row.id === 'inv-21:bill')
@@ -155,7 +155,7 @@ describe('party ledger lump sum allocation', () => {
     expect(aug.rows).toHaveLength(0)
     expect(aug.totals.balance).toBe(230633)
     expect(aug.totals.outstanding).toBe(230633)
-    expect(aug.warnings.some((w) => w.includes('INV-0018'))).toBe(true)
+    expect(aug.warnings.some((w) => w.includes('INV-0018'))).toBe(false)
   })
 
   it('does not double-count lump sum — one receipt for voucher cash on payment date', () => {
@@ -310,7 +310,7 @@ describe('party ledger open advances vs outstanding', () => {
     expect(result.totals.balance).toBe(9000)
     expect(result.totals.outstanding).toBe(9000)
     expect(result.rows.find((r) => r.id === 'inv-2:bill')?.outstanding).toBe(9000)
-    expect(result.warnings.some((w) => w.includes('INV-0002'))).toBe(true)
+    expect(result.warnings.some((w) => w.includes('INV-0002'))).toBe(false)
   })
 
   it('shows zero outstanding when open advance exceeds bills', () => {

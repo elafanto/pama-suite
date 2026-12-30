@@ -304,6 +304,6 @@ describe('party ledger payment date', () => {
     expect(result.rows.find((r) => r.id === 'inv-1:paid')).toBeUndefined()
     const bill = result.rows.find((r) => r.id === 'inv-1:bill')
     expect(bill?.date).toBe('2026-07-01')
-    expect(result.warnings.some((w) => w.includes('INV-1'))).toBe(true)
+    expect(result.warnings.some((w) => w.includes('INV-1'))).toBe(false)
   })
 })

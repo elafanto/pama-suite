@@ -11,6 +11,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { cashBookFromVouchers, customerReceivableSummary } from '@/services/reports'
 import { isInvoiceActive } from '@/services/invoiceStatus'
 import { buildPartyLedger, debtorControlGap, partyLedgerOptions, type PartyLedgerMode, type PartyLedgerPartyOption } from '@/services/partyLedger'
+import { fifoShiftText, liveCustomerSettlements, settlementForParty } from '@/services/livePayStatus'
 import { isOnAccountVoucher, parseOnAccountRef } from '@/services/onAccount'
 import { orphanPaidBills } from '@/services/paymentRegistry'
 import { scanVoucherImage, fileToBase64, type VoucherScanResult } from '@/services/aiScanner'
@@ -542,7 +543,31 @@ async function saveOnAccount() {
 }
 
 async function removeOnAccount(id: string) {
-  if (!confirm('Yeh on-account receipt hataun?\n\nBill par pehle se likha payment nahi mitega.')) return
+  const voucher = accountingStore.vouchers.find((row) => row.id === id)
+  const partyId = voucher ? parseOnAccountRef(voucher.ref_id)?.partyId : undefined
+  const before = liveCustomerSettlements({
+    firmId: firmStore.activeFirmId,
+    invoices: invoiceStore.list,
+    purchases: purchaseStore.list,
+    vouchers: accountingStore.vouchers,
+    advances: partyAdvanceStore.list,
+    parties: partyStore.list,
+    lockedSalesMonths: firmStore.lockedSalesMonths,
+  })
+  const after = liveCustomerSettlements({
+    firmId: firmStore.activeFirmId,
+    invoices: invoiceStore.list,
+    purchases: purchaseStore.list,
+    vouchers: accountingStore.vouchers,
+    advances: partyAdvanceStore.list,
+    parties: partyStore.list,
+    lockedSalesMonths: firmStore.lockedSalesMonths,
+    omitVoucherId: id,
+  })
+  const shift = fifoShiftText(settlementForParty(before, partyId), settlementForParty(after, partyId))
+  if (!confirm(
+    `Yeh receipt hatani hai?\n\n${shift || 'Bachi receipts se status khud banega.'}\n\nBill amount nahi badlega.`,
+  )) return
   await accountingStore.deleteVoucherById(id)
 }
 

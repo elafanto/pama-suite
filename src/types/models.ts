@@ -174,6 +174,8 @@ export interface Invoice extends BaseRecord {
   grand_total: number
   amt_paid: number
   pay_status: PayStatus
+  /** Dispute. FIFO skips this bill. Status stays HOLD until cleared. */
+  payment_hold?: boolean
   /** Last recorded receipt / payment date (ledger Payment/Receipt row). */
   last_payment_date?: string
   /** Sale voucher did not post. Edit and save again to retry. */

@@ -679,6 +679,22 @@ export const useInvoiceStore = defineStore('invoices', () => {
     return { changed, previous, next: nextPaid, billNo: existing.bill_no }
   }
 
+  /** Dispute flag. Does not change the bill amount or any receipt. Locked months included. */
+  async function setPaymentHold(id: string, hold: boolean) {
+    const existing = await repo.get(id)
+    if (!existing) throw new Error('Invoice nahi mili')
+    if (!isInvoiceActive(existing)) throw new Error(`Invoice ${existing.bill_no} cancelled/deleted`)
+    await repo.update(id, { payment_hold: hold })
+    await logActivity(
+      existing.firm_id,
+      'update',
+      'invoice',
+      id,
+      hold ? `${existing.bill_no} hold — FIFO is bill ko chhodega` : `${existing.bill_no} hold hata`,
+    )
+    await load()
+  }
+
   return {
     list,
     loaded,
@@ -693,5 +709,6 @@ export const useInvoiceStore = defineStore('invoices', () => {
     recordPayment,
     clearPayment,
     alignPaidToReceipt,
+    setPaymentHold,
   }
 })
