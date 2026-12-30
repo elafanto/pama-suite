@@ -50,7 +50,7 @@ import {
 import { listItemStockMovements } from '@/services/inventoryLedger'
 import { computeStock, findStockRowForLine } from '@/services/stock'
 import { billUpdatesStock } from '@/services/billStock'
-import { describeBillCancelMoney, findCoveringPayVouchers } from '@/services/paymentReversal'
+import { describeBillCancelMoney } from '@/services/paymentReversal'
 import { fifoShiftText, liveCustomerSettlements, livePayMap, settlementForParty } from '@/services/livePayStatus'
 import { gstrBillHistoryLabel } from '@/services/gstrExport'
 import { periodLabelYm, salesMonthLockMessage, salesPeriodFromDate } from '@/services/salesMonthLock'
@@ -1691,43 +1691,6 @@ async function togglePaymentHold(inv: Invoice) {
   }
 }
 
-async function clearInvoicePayment(inv: Invoice) {
-  const covering = findCoveringPayVouchers(inv.id, accountingStore.vouchers)
-    .slice()
-    .sort((a, b) => b.date.localeCompare(a.date) || (b.updated_at || '').localeCompare(a.updated_at || ''))
-  const target = covering[0]
-  if (!target) {
-    alert(`${inv.bill_no} is bill ki apni receipt nahi hai. Paid party ki on-account receipt se bana hai. Use Party Ledger mein Hatao se hatao.`)
-    return
-  }
-  const after = liveCustomerSettlements({
-    firmId: firmStore.activeFirmId,
-    invoices: invoiceStore.list,
-    purchases: purchaseStore.list,
-    vouchers: accountingStore.vouchers,
-    advances: partyAdvanceStore.list,
-    parties: partyStore.list,
-    lockedSalesMonths: firmStore.lockedSalesMonths,
-    omitVoucherId: target.id,
-  })
-  const shift = fifoShiftText(
-    settlementForParty(liveSettlements.value, inv.party_id),
-    settlementForParty(after, inv.party_id),
-  )
-  const ok = confirm(
-    `${inv.bill_no} ki receipt ${target.voucher_no || ''} hatani hai?\n\n`
-    + (shift || 'Bachi receipts se status khud banega.')
-    + '\n\nBill amount nahi badlega. Lock bhi status nahi rokega.',
-  )
-  if (!ok) return
-  try {
-    await invoiceStore.clearPayment(inv.id, target.id)
-    alert('Receipt hat gayi. Status dubara ban gaya.')
-  } catch (err: any) {
-    alert(err?.message || 'Payment remove fail')
-  }
-}
-
 async function savePayment() {
   if (!payInvoiceId.value) return
   if (payAmount.value <= 0) return alert('Amount must be positive.')
@@ -2689,7 +2652,6 @@ onMounted(async () => {
                 <button v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px]" @click="createNoteFromHistory(inv, 'CREDIT_NOTE'); dangerMenuId = null">Credit note</button>
                 <button v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px]" @click="createNoteFromHistory(inv, 'DEBIT_NOTE'); dangerMenuId = null">Debit note</button>
                 <button v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px]" @click="togglePaymentHold(inv); dangerMenuId = null">{{ inv.payment_hold ? 'Hold hatao' : 'Hold' }}</button>
-                <button v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv) && historyPaid(inv) > 0.01" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px] text-rose-700" @click="clearInvoicePayment(inv); dangerMenuId = null">Payment hatao</button>
                 <button v-if="isInvoiceCancelled(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px]" @click="openUncancelModal(inv)">Un-cancel</button>
                 <button v-if="isInvoiceActive(inv) && auth.screenRole === 'owner'" type="button" class="pp-btn pp-btn-danger !py-0.5 text-[11px] disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="cancelInvoice(inv)">Cancel</button>
                 <button v-if="auth.screenRole === 'owner'" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px] text-red-700 disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="openHardDeleteModal(inv)">Hard delete</button>
@@ -2810,7 +2772,6 @@ onMounted(async () => {
                       <button v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="createNoteFromHistory(inv, 'CREDIT_NOTE'); dangerMenuId = null">Credit note</button>
                       <button v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="createNoteFromHistory(inv, 'DEBIT_NOTE'); dangerMenuId = null">Debit note</button>
                       <button v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="togglePaymentHold(inv); dangerMenuId = null">{{ inv.payment_hold ? 'Hold hatao' : 'Hold' }}</button>
-                      <button v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv) && historyPaid(inv) > 0.01" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px] text-rose-700" @click="clearInvoicePayment(inv); dangerMenuId = null">Payment hatao</button>
                       <button v-if="isInvoiceCancelled(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="openUncancelModal(inv)">Un-cancel</button>
                       <button v-if="isInvoiceActive(inv) && auth.screenRole === 'owner'" type="button" class="pp-btn pp-btn-danger !py-0.5 !px-1.5 text-[11px] disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="cancelInvoice(inv)">Cancel</button>
                       <button v-if="auth.screenRole === 'owner'" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px] text-red-700 disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="openHardDeleteModal(inv)">Hard delete</button>
