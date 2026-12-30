@@ -55,17 +55,9 @@ import { fifoShiftText, liveCustomerSettlements, livePayMap, settlementForParty 
 import { gstrBillHistoryLabel } from '@/services/gstrExport'
 import { periodLabelYm, salesMonthLockMessage, salesPeriodFromDate } from '@/services/salesMonthLock'
 import { isInvoiceActive, isInvoiceCancelled } from '@/services/invoiceStatus'
-import { normalizePartyName } from '@/services/partyPaymentAllocation'
+import { normalizePartyName, type PaymentSettleReason } from '@/services/partyPaymentAllocation'
 import { computeInvoiceTotals, inferInvoiceDiscountMode, type InvoiceDiscountMode } from '@/services/invoiceTotals'
 import { resolveInvoiceTerms, normalizePaymentDays, DEFAULT_PAYMENT_DAYS } from '@/services/invoiceTerms'
-import {
-  allocateCustomerReceipt,
-  allocationAppliedTotal,
-  formatAllocBreakdown,
-  type PaymentAllocMode,
-  type PaymentExcessAction,
-  type PaymentSettleReason,
-} from '@/services/partyPaymentAllocation'
 import { useTableSort } from '@/composables/useTableSort'
 import PpModal from '@/components/PpModal.vue'
 import type { Invoice, InvoiceItemLine, PayStatus, GstType, ItemStockMovement } from '@/types/models'
@@ -190,9 +182,6 @@ const payAmount = ref(0)
 const payDate = ref(new Date().toISOString().slice(0, 10))
 const payNote = ref('')
 const payWriteOff = ref(false)
-const payApplyAdvance = ref(true)
-const payAllocMode = ref<PaymentAllocMode>('fifo')
-const payExcessAction = ref<PaymentExcessAction>('advance')
 const paySettleReason = ref<PaymentSettleReason>('settlement')
 const payMode = ref<'bank' | 'cash'>('bank')
 const payUtr = ref('')
@@ -1673,9 +1662,6 @@ function openPaymentModal(inv: Invoice) {
   payDate.value = new Date().toISOString().slice(0, 10)
   payNote.value = ''
   payWriteOff.value = false
-  payApplyAdvance.value = true
-  payAllocMode.value = 'fifo'
-  payExcessAction.value = 'advance'
   paySettleReason.value = 'settlement'
   payMode.value = 'bank'
   payUtr.value = ''
@@ -1695,49 +1681,6 @@ const payPrimaryOutstanding = computed(() => {
   const inv = payInvoice.value
   if (!inv) return 0
   return billPay(inv).remaining
-})
-
-const payAdvanceSlice = computed(() => {
-  if (!payApplyAdvance.value || payAmount.value <= 0 || payOpenAdvance.value <= 0.01) return 0
-  return Math.min(payAmount.value, payOpenAdvance.value)
-})
-
-const payPreview = computed(() => {
-  const inv = payInvoice.value
-  if (!inv || payAmount.value <= 0) {
-    return { allocations: [] as { id: string; amount: number; billNo: string }[], applied: 0, excess: 0, shortfall: 0, breakdown: '' }
-  }
-  let bankAmt = payAmount.value
-  if (payApplyAdvance.value && payOpenAdvance.value > 0.01) {
-    bankAmt = Math.max(0, Math.round((bankAmt - Math.min(bankAmt, payOpenAdvance.value)) * 100) / 100)
-  }
-  if (payWriteOff.value) {
-    const applied = Math.min(bankAmt, payPrimaryOutstanding.value)
-    const shortfall = Math.max(0, Math.round((payPrimaryOutstanding.value - applied) * 100) / 100)
-    return {
-      allocations: [{ id: inv.id, amount: applied, billNo: inv.bill_no }],
-      applied,
-      excess: Math.max(0, Math.round((bankAmt - applied) * 100) / 100),
-      shortfall,
-      breakdown: `${inv.bill_no} ₹${n2(applied)}` + (shortfall > 0.01 ? ` + settle ₹${n2(shortfall)}` : ''),
-    }
-  }
-  const allocations = allocateCustomerReceipt(invoiceStore.list, inv.id, bankAmt, { mode: payAllocMode.value })
-  const billNos: Record<string, string> = {}
-  for (const a of allocations) {
-    const row = invoiceStore.list.find((i) => i.id === a.id)
-    if (row) billNos[a.id] = row.bill_no
-  }
-  const applied = allocationAppliedTotal(allocations)
-  const excess = Math.max(0, Math.round((bankAmt - applied) * 100) / 100)
-  const shortfall = Math.max(0, Math.round((payPrimaryOutstanding.value - (allocations.find((a) => a.id === inv.id)?.amount || 0)) * 100) / 100)
-  return {
-    allocations: allocations.map((a) => ({ ...a, billNo: billNos[a.id] || a.id.slice(0, 8) })),
-    applied,
-    excess,
-    shortfall,
-    breakdown: formatAllocBreakdown(allocations, billNos),
-  }
 })
 
 async function togglePaymentHold(inv: Invoice) {
@@ -1790,62 +1733,36 @@ async function savePayment() {
   if (payAmount.value <= 0) return alert('Amount must be positive.')
 
   const inv = payInvoice.value
-  let remaining = payAmount.value
-  let advanceApplied = 0
+  if (!inv) return
+  if (payAmount.value <= 0) return alert('Amount must be positive.')
 
   try {
-    if (payApplyAdvance.value && inv && payOpenAdvance.value > 0.01) {
-      const want = Math.min(remaining, payOpenAdvance.value)
-      advanceApplied = await partyAdvanceStore.applyToBill({
-        billId: payInvoiceId.value,
-        billKind: 'invoice',
-        amount: want,
-        date: payDate.value,
-        note: payNote.value || 'Advance applied',
-      })
-      remaining = Math.round((remaining - advanceApplied) * 100) / 100
-      await invoiceStore.load()
-    }
-
-    let receipt: { voucherNo: string; amount: number; account: string } | undefined
-    if (remaining > 0.01) {
-      const account = payMode.value === 'cash' ? 'Cash in Hand' : 'Bank Account (Primary)'
-      const saved = await invoiceStore.recordPayment(
-        payInvoiceId.value,
-        remaining,
-        payWriteOff.value,
-        payNote.value,
-        payDate.value,
-        undefined,
-        {
-          mode: payAllocMode.value,
-          excessAction: payExcessAction.value,
-          settleReason: paySettleReason.value,
-          paymentAccount: account,
-          utr: payUtr.value,
-        },
-      )
-      if (saved?.voucherNo) {
-        receipt = { voucherNo: saved.voucherNo, amount: saved.amount, account }
-      }
-    }
-
-    showPaymentModal.value = false
-    const receiptLine = receipt ? `\nReceipt ${receipt.voucherNo}` : ''
-    alert(
-      (advanceApplied > 0.01
-        ? `Payment recorded. Advance ₹${n2(advanceApplied)} applied` + (remaining > 0.01 ? `, ₹${n2(remaining)}.` : '.')
-        : 'Payment recorded successfully!') + receiptLine,
+    const account = payMode.value === 'cash' ? 'Cash in Hand' : 'Bank Account (Primary)'
+    const saved = await invoiceStore.recordPayment(
+      payInvoiceId.value,
+      payAmount.value,
+      payWriteOff.value,
+      payNote.value,
+      payDate.value,
+      undefined,
+      {
+        settleReason: paySettleReason.value,
+        paymentAccount: account,
+        utr: payUtr.value,
+      },
     )
-    if (receipt && inv && confirm('Receipt PDF download karein?')) {
+    showPaymentModal.value = false
+    const receiptLine = saved?.voucherNo ? `\nReceipt ${saved.voucherNo} · ₹${n2(saved.amount)}` : ''
+    alert(`Receipt ban gayi. Poori rakaam ek credit hai. Bill par split nahi hui.${receiptLine}`)
+    if (saved?.voucherNo && confirm('Receipt PDF download karein?')) {
       downloadReceiptPdf({
         firmName: firmStore.activeFirm?.name || '',
-        voucherNo: receipt.voucherNo,
+        voucherNo: saved.voucherNo,
         date: payDate.value,
         partyName: inv.party_name,
-        billNo: inv.bill_no,
-        amount: receipt.amount,
-        account: receipt.account,
+        billNo: '',
+        amount: saved.amount,
+        account,
         utr: payUtr.value,
       })
     }
@@ -3058,73 +2975,16 @@ onMounted(async () => {
             <label class="pp-label">Receipt Date</label>
             <input v-model="payDate" type="date" class="pp-input" />
           </div>
-          <div class="grid grid-cols-2 gap-2">
-            <button type="button" class="pp-btn !text-xs" :class="payAllocMode === 'primary_only' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="payAllocMode = 'primary_only'">Sirf is bill pe</button>
-            <button type="button" class="pp-btn !text-xs" :class="payAllocMode === 'fifo' || payAllocMode === 'primary_then_fifo' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="payAllocMode = 'fifo'">Purani bills pe</button>
+          <div>
+            <label class="pp-label">Note (optional)</label>
+            <input v-model="payNote" class="pp-input" placeholder="Remark" />
           </div>
-          <button type="button" class="text-xs font-semibold text-accent underline text-left" @click="payMore = !payMore">
-            {{ payMore ? 'Aur options band' : 'Aur options' }}
-          </button>
-          <div v-if="payMore" class="space-y-3">
-            <div>
-              <label class="pp-label">Purani bills ka tareeka</label>
-              <select v-model="payAllocMode" class="pp-input" :disabled="payWriteOff">
-                <option value="fifo">Sabse purani pehle</option>
-                <option value="primary_then_fifo">Pehle yeh bill, phir purani</option>
-                <option value="primary_only">Sirf is bill pe</option>
-              </select>
-            </div>
-            <label v-if="payOpenAdvance > 0.01" class="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 cursor-pointer">
-              <input v-model="payApplyAdvance" type="checkbox" class="mt-0.5 rounded" />
-              <span class="text-xs text-emerald-900">
-                <strong>Pehle open advance apply karo</strong>
-                <span class="block mt-0.5">FIFO se advance use hoga; baaki amount bank/cash receipt banega.</span>
-              </span>
-            </label>
-            <div v-if="payPreview.excess > 0.01 && !payWriteOff">
-              <label class="pp-label">Excess amount</label>
-              <select v-model="payExcessAction" class="pp-input">
-                <option value="advance">Save as customer advance</option>
-                <option value="ignore">Ignore (sirf bills pe apply)</option>
-                <option value="block">Block — amount kam karo</option>
-              </select>
-            </div>
-            <div class="p-3 bg-amber-50 border border-amber-200 rounded-lg space-y-2">
-              <label class="flex items-start gap-2 cursor-pointer">
-                <input type="checkbox" v-model="payWriteOff" id="payWriteOff" class="mt-0.5 rounded border-slate-300 text-accent" />
-                <span>
-                  <span class="text-xs font-bold text-amber-800">Short payment — bill PAID close karo</span>
-                  <span class="block text-[11px] text-amber-700 mt-0.5">Poora paisa nahi aaya lekin bill clear dikhana hai (settlement / write-off).</span>
-                </span>
-              </label>
-              <div v-if="payWriteOff">
-                <label class="pp-label">Close reason</label>
-                <select v-model="paySettleReason" class="pp-input">
-                  <option value="settlement">Settlement discount</option>
-                  <option value="bad_debt">Bad debt write-off</option>
-                  <option value="round_off">Round-off</option>
-                </select>
-              </div>
-            </div>
-            <div>
-              <label class="pp-label">Note (optional)</label>
-              <input v-model="payNote" class="pp-input" placeholder="UTR / cheque / remark" />
-            </div>
-          </div>
+          <p class="text-xs text-slate-600">Poori rakaam ki ek receipt banegi. Kisi bill par nahi kategi. Paid status FIFO se khud dikhega.</p>
         </div>
         <div v-if="payAmount > 0" class="rounded-lg border-2 border-navy/30 bg-sky-50 p-3 space-y-1">
-          <p class="text-xs font-bold uppercase tracking-wide text-navy">Save se pehle yeh lagega</p>
-          <p v-if="payAdvanceSlice > 0.01" class="text-sm text-slate-800">
-            {{ payInvoice?.bill_no }} → ₹{{ n2(payAdvanceSlice) }} (advance)
-          </p>
-          <p v-for="row in payPreview.allocations" :key="row.id" class="text-sm font-semibold text-slate-800">
-            {{ row.billNo }} → ₹{{ n2(row.amount) }}
-          </p>
-          <p v-if="!payPreview.allocations.length && payAdvanceSlice <= 0.01" class="text-xs text-slate-700">
-            abhi kisi bill par nahi lagega
-          </p>
-          <p v-if="payPreview.excess > 0.01" class="text-xs text-amber-800">Excess ₹{{ n2(payPreview.excess) }}</p>
-          <p v-if="payPreview.shortfall > 0.01 && !payWriteOff" class="text-xs text-slate-500">This bill shortfall ₹{{ n2(payPreview.shortfall) }} (bill partial rahega)</p>
+          <p class="text-xs font-bold uppercase tracking-wide text-navy">Ek receipt</p>
+          <p class="text-sm font-semibold text-slate-800">{{ payInvoice?.party_name }} → ₹{{ n2(payAmount) }}</p>
+          <p class="text-xs text-slate-600">{{ payMode === 'cash' ? 'Cash' : 'Bank' }} · bill par split nahi</p>
         </div>
         <div class="flex justify-end gap-2 pt-2 border-t border-slate-200">
           <button @click="showPaymentModal = false" class="pp-btn pp-btn-ghost">Cancel</button>

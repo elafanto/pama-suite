@@ -17,10 +17,6 @@ import { docKind, isDeliveryChallan } from '@/services/invoiceDoc'
 import { notifyLocalDirty } from '@/services/localDirty'
 import { isInvoiceCancelled, isInvoiceActive } from '@/services/invoiceStatus'
 import {
-  allocateCustomerReceipt,
-  allocationAppliedTotal,
-  buildAllocTag,
-  formatAllocBreakdown,
   parseAllocTag,
   payStatusFromPaid,
   settleReasonLabel,
@@ -33,7 +29,6 @@ import {
 import { allocatedReceiptOnBill, findCoveringPayVouchers, planInvoicePaymentClear } from '@/services/paymentReversal'
 import { resolvePaymentClearAction } from '@/services/paymentClear'
 import { isSalesMonthLocked, salesMonthLockMessage, salesPeriodFromDate } from '@/services/salesMonthLock'
-import { usePartyAdvanceStore } from '@/stores/partyAdvances'
 import type { Invoice } from '@/types/models'
 
 export interface RecordInvoicePaymentOpts {
@@ -400,7 +395,7 @@ export const useInvoiceStore = defineStore('invoices', () => {
     isWriteOff: boolean,
     note = '',
     date = '',
-    onlyBillIds?: string[],
+    _onlyBillIds?: string[],
     opts: RecordInvoicePaymentOpts = {},
   ) {
     const existing = await repo.get(id)
@@ -412,11 +407,8 @@ export const useInvoiceStore = defineStore('invoices', () => {
     const paymentAmount = money(Math.max(0, amount))
     if (paymentAmount <= 0) return
     const payDate = date || new Date().toISOString().slice(0, 10)
-    const mode = opts.mode ?? (onlyBillIds?.length ? 'primary_then_fifo' : 'fifo')
-    const excessAction: PaymentExcessAction = opts.excessAction ?? 'advance'
     const settleReason: PaymentSettleReason = opts.settleReason ?? 'round_off'
     const paymentAccount = opts.paymentAccount || 'Bank Account (Primary)'
-    const advanceMode = /cash/i.test(paymentAccount) && !/bank/i.test(paymentAccount) ? 'cash' as const : 'bank' as const
     const utrNote = opts.utr?.trim() ? `UTR ${opts.utr.trim()}` : ''
     const accounting = useAccountingStore()
 
@@ -465,97 +457,25 @@ export const useInvoiceStore = defineStore('invoices', () => {
       }
     }
 
-    const firmInvoices = await db.invoices.where('firm_id').equals(existing.firm_id).toArray()
-    const allocations = allocateCustomerReceipt(firmInvoices, id, paymentAmount, {
-      onlyBillIds,
-      mode,
+    if (!existing.party_id) {
+      throw new Error('Party save nahi hai. Pehle party choose karo, phir receipt banao.')
+    }
+    const saved = await accounting.postOnAccount({
+      partyId: existing.party_id,
+      partyName: existing.party_name,
+      mode: 'customer',
+      amount: paymentAmount,
+      date: payDate,
+      accountName: paymentAccount,
+      utr: opts.utr,
+      note: note,
     })
-    if (allocations.length === 0) {
-      throw new Error('Is party par koi open invoice nahi mila.')
-    }
-
-    const billNos: Record<string, string> = {}
-    for (const allocation of allocations) {
-      const inv = firmInvoices.find((row) => row.id === allocation.id)
-      if (inv) billNos[inv.id] = inv.bill_no
-    }
-
-    const appliedTotal = allocationAppliedTotal(allocations)
-    const excess = money(paymentAmount - appliedTotal)
-    if (excess > 0.01 && excessAction === 'block') {
-      throw new Error(
-        `₹${excess.toFixed(2)} bills se zyada hai. Amount kam karein, ya excess ko Advance / Ignore choose karein.`,
-      )
-    }
-
-    const breakdown = formatAllocBreakdown(allocations, billNos)
-    const allocTag = buildAllocTag(allocations, billNos)
-    let voucherCash = paymentAmount
-    let excessNote = ''
-    if (excess > 0.01 && excessAction === 'advance') {
-      voucherCash = appliedTotal
-      excessNote = `Excess ₹${excess.toFixed(2)} → customer advance`
-    } else if (excess > 0.01 && excessAction === 'ignore') {
-      voucherCash = appliedTotal
-      excessNote = `Excess ₹${excess.toFixed(2)} ignored (not recorded)`
-    }
-
-    const lumpPrefix = allocations.length > 1 || excess > 0.01
-      ? `Lump ₹${paymentAmount.toLocaleString('en-IN')} · ${breakdown}`
-      : breakdown
-    const finalNote = [note, utrNote, lumpPrefix, excessNote, allocTag].filter(Boolean).join(' | ')
-    const billIds = allocations.map((row) => row.id)
-    let voucherNo = ''
-    if (existing.party_id) {
-      const saved = await accounting.postSettlementOnAccount({
-        mode: 'customer',
-        partyId: existing.party_id,
-        partyName: existing.party_name,
-        date: payDate,
-        cash: voucherCash,
-        note: finalNote,
-        accountName: paymentAccount,
-        billIds,
-      })
-      voucherNo = saved?.voucher_no || ''
-    } else {
-      const saved = await accounting.postPaymentVoucher(
-        id, 'invoice', voucherCash, false, 0, payDate, finalNote,
-        paymentAccount,
-        { replace: false },
-      )
-      voucherNo = saved?.voucher_no || ''
-    }
-
-    for (const allocation of allocations) {
-      const inv = firmInvoices.find((row) => row.id === allocation.id)
-      if (!inv) continue
-      const newAmtPaid = money((inv.amt_paid || 0) + allocation.amount)
-      await repo.update(inv.id, {
-        amt_paid: newAmtPaid,
-        pay_status: payStatusFromPaid(inv.grand_total, newAmtPaid),
-        last_payment_date: payDate,
-      })
-    }
-
-    if (excess > 0.01 && excessAction === 'advance') {
-      const advanceStore = usePartyAdvanceStore()
-      await advanceStore.record({
-        party_id: existing.party_id,
-        party_name: existing.party_name,
-        direction: 'in',
-        date: payDate,
-        amount: excess,
-        mode: advanceMode,
-        narration: `Excess from receipt on ${existing.bill_no}${note ? ` — ${note}` : ''}`,
-      })
-    }
 
     await load()
     return {
-      voucherNo,
+      voucherNo: saved?.voucher_no || '',
       date: payDate,
-      amount: voucherCash,
+      amount: paymentAmount,
       partyName: existing.party_name,
       billNo: existing.bill_no,
       account: paymentAccount,

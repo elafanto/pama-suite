@@ -8,10 +8,6 @@ import { logActivity } from '@/services/activityLog'
 import { recordPurchaseMovements } from '@/services/inventoryLedger'
 import { billUpdatesStock } from '@/services/billStock'
 import {
-  allocateVendorPayment,
-  allocationAppliedTotal,
-  buildAllocTag,
-  formatAllocBreakdown,
   parseAllocTag,
   payStatusFromPaidPurchase,
   settleReasonLabel,
@@ -20,7 +16,6 @@ import {
   type PaymentExcessAction,
   type PaymentSettleReason,
 } from '@/services/partyPaymentAllocation'
-import { usePartyAdvanceStore } from '@/stores/partyAdvances'
 import { planPurchasePaymentClear } from '@/services/paymentReversal'
 import { resolvePaymentClearAction } from '@/services/paymentClear'
 import { movePurchaseBillsToFirm, type MovePurchaseBillsResult } from '@/services/purchaseCorrection'
@@ -197,7 +192,7 @@ export const usePurchaseStore = defineStore('purchases', () => {
     note = '',
     date = '',
     paymentAccountName?: string,
-    onlyBillIds?: string[],
+    _onlyBillIds?: string[],
     opts: RecordPurchasePaymentOpts = {},
   ) {
     const existing = await repo.get(id)
@@ -206,8 +201,6 @@ export const usePurchaseStore = defineStore('purchases', () => {
     const paymentAmount = money(Math.max(0, amount))
     if (paymentAmount <= 0) return
     const payDate = date || new Date().toISOString().slice(0, 10)
-    const mode = opts.mode ?? (onlyBillIds?.length ? 'primary_then_fifo' : 'fifo')
-    const excessAction: PaymentExcessAction = opts.excessAction ?? 'advance'
     const settleReason: PaymentSettleReason = opts.settleReason ?? 'round_off'
 
     if (isWriteOff) {
@@ -248,88 +241,19 @@ export const usePurchaseStore = defineStore('purchases', () => {
       return
     }
 
-    const firmPurchases = await db.purchases.where('firm_id').equals(existing.firm_id).toArray()
-    const allocations = allocateVendorPayment(firmPurchases, id, paymentAmount, {
-      onlyBillIds,
-      mode,
-    })
-    if (allocations.length === 0) {
-      throw new Error('Is supplier par koi open purchase nahi mila.')
+    if (!existing.supplier_id) {
+      throw new Error('Supplier save nahi hai. Pehle supplier choose karo, phir payment banao.')
     }
-
-    const billNos: Record<string, string> = {}
-    for (const allocation of allocations) {
-      const pur = firmPurchases.find((row) => row.id === allocation.id)
-      if (pur) billNos[pur.id] = pur.bill_no || pur.id.slice(0, 8)
-    }
-
     const accounting = useAccountingStore()
-    const appliedTotal = allocationAppliedTotal(allocations)
-    const excess = money(paymentAmount - appliedTotal)
-    if (excess > 0.01 && excessAction === 'block') {
-      throw new Error(
-        `₹${excess.toFixed(2)} bills se zyada hai. Amount kam karein, ya excess ko Advance / Ignore choose karein.`,
-      )
-    }
-
-    const breakdown = formatAllocBreakdown(allocations, billNos)
-    const allocTag = buildAllocTag(allocations, billNos)
-    let voucherCash = paymentAmount
-    let excessNote = ''
-    if (excess > 0.01 && excessAction === 'advance') {
-      voucherCash = appliedTotal
-      excessNote = `Excess ₹${excess.toFixed(2)} → vendor advance`
-    } else if (excess > 0.01 && excessAction === 'ignore') {
-      voucherCash = appliedTotal
-      excessNote = `Excess ₹${excess.toFixed(2)} ignored (not recorded)`
-    }
-
-    const lumpPrefix = allocations.length > 1 || excess > 0.01
-      ? `Lump ₹${paymentAmount.toLocaleString('en-IN')} · ${breakdown}`
-      : breakdown
-    const finalNote = [note, lumpPrefix, excessNote, allocTag].filter(Boolean).join(' | ')
-    if (existing.supplier_id) {
-      await accounting.postSettlementOnAccount({
-        mode: 'vendor',
-        partyId: existing.supplier_id,
-        partyName: existing.supplier_name,
-        date: payDate,
-        cash: voucherCash,
-        note: finalNote,
-        accountName: paymentAccountName,
-        billIds: allocations.map((row) => row.id),
-      })
-    } else {
-      await accounting.postPaymentVoucher(
-        id, 'purchase', voucherCash, false, 0, payDate, finalNote, paymentAccountName,
-        { replace: false },
-      )
-    }
-
-    for (const allocation of allocations) {
-      const pur = firmPurchases.find((row) => row.id === allocation.id)
-      if (!pur) continue
-      const newAmtPaid = money((pur.amt_paid || 0) + allocation.amount)
-      await repo.update(pur.id, {
-        amt_paid: newAmtPaid,
-        pay_status: payStatusFromPaidPurchase(pur.grand_total, newAmtPaid),
-        last_payment_date: payDate,
-      })
-    }
-
-    if (excess > 0.01 && excessAction === 'advance') {
-      const advanceStore = usePartyAdvanceStore()
-      await advanceStore.record({
-        party_id: existing.supplier_id,
-        party_name: existing.supplier_name,
-        direction: 'out',
-        date: payDate,
-        amount: excess,
-        mode: /cash/i.test(paymentAccountName || '') && !/bank/i.test(paymentAccountName || '') ? 'cash' : 'bank',
-        narration: `Excess from payment on ${existing.bill_no}${note ? ` — ${note}` : ''}`,
-      })
-    }
-
+    await accounting.postOnAccount({
+      partyId: existing.supplier_id,
+      partyName: existing.supplier_name,
+      mode: 'vendor',
+      amount: paymentAmount,
+      date: payDate,
+      accountName: paymentAccountName || 'Bank Account (Primary)',
+      note,
+    })
     await load()
   }
 
