@@ -542,6 +542,16 @@ async function saveOnAccount() {
   }
 }
 
+async function removeAdvance(id: string) {
+  if (!confirm('Yeh advance hatana hai?\n\nAgar poori payment ki receipt alag se hai, to yeh extra credit hai. Hatane se party ka baaki badhega.')) return
+  try {
+    await partyAdvanceStore.reverse(id)
+    await accountingStore.load()
+  } catch (err: any) {
+    alert(err?.message || 'Advance hatao fail')
+  }
+}
+
 async function removeOnAccount(id: string) {
   const voucher = accountingStore.vouchers.find((row) => row.id === id)
   const partyId = voucher ? parseOnAccountRef(voucher.ref_id)?.partyId : undefined
@@ -1351,7 +1361,6 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
                   <td class="p-2 text-right font-semibold">₹{{ n2(line.remaining) }}</td>
                   <td class="p-2 text-slate-500">
                     {{ line.kind === 'opening' ? 'Opening' : 'Bill' }}
-                    <span v-if="line.locked"> · locked month, on-account se nahi kata</span>
                   </td>
                 </tr>
                 <tr v-if="!partySettlement.lines.length">
@@ -1400,6 +1409,12 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
                   <span class="pp-badge" :class="row.outstanding <= 0.01 ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'">
                     {{ row.payStatus }}
                   </span>
+                  <button
+                    v-if="row.docType === 'advance'"
+                    type="button"
+                    class="mt-1 block w-full text-[11px] font-semibold text-rose-700"
+                    @click="removeAdvance(row.docId)"
+                  >Hatao</button>
                 </td>
               </tr>
               <tr v-if="partyLedgerResult.rows.length === 0">
