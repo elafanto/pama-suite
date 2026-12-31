@@ -513,6 +513,18 @@ const partyOnAccountVouchers = computed(() => {
     .sort((a, b) => b.date.localeCompare(a.date) || b.voucher_no.localeCompare(a.voucher_no))
 })
 
+const partyOpenAdvances = computed(() => {
+  const party = selectedPartyRecord.value
+  if (!party) return []
+  const want = onAccountMode.value === 'customer' ? 'in' : 'out'
+  return partyAdvanceStore.list.filter((adv) => {
+    if (adv.is_deleted || adv.status === 'reversed') return false
+    if ((adv.remaining || 0) <= 0.01) return false
+    if (adv.direction !== want) return false
+    return adv.party_id === party.id || adv.party_name === party.name
+  })
+})
+
 async function saveOnAccount() {
   const party = selectedPartyRecord.value
   if (!party) return alert('Pehle saved party choose karo')
@@ -1336,10 +1348,14 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
             <span v-if="partyLedgerMode === 'both'"> — Mode Customer ya Vendor chuno agar side galat ho.</span>
             Sundry Debtors / Creditors isi amount se update hote hain.
           </p>
-          <div v-if="partyOnAccountVouchers.length" class="space-y-1 text-xs">
+          <div v-if="partyOnAccountVouchers.length || partyOpenAdvances.length" class="space-y-1 text-xs">
             <div v-for="voucher in partyOnAccountVouchers" :key="voucher.id" class="flex items-center justify-between gap-2 rounded bg-white px-2 py-1">
-              <span class="truncate">{{ voucher.date.slice(0, 10) }} · {{ voucher.voucher_no }} · {{ voucher.narration }}</span>
-              <button type="button" class="shrink-0 text-rose-700" @click="removeOnAccount(voucher.id)">Hatao</button>
+              <span class="truncate">Receipt · {{ voucher.date.slice(0, 10) }} · {{ voucher.voucher_no }} · {{ voucher.narration }}</span>
+              <button type="button" class="shrink-0 font-semibold text-rose-700" @click="removeOnAccount(voucher.id)">Hatao</button>
+            </div>
+            <div v-for="adv in partyOpenAdvances" :key="adv.id" class="flex items-center justify-between gap-2 rounded bg-white px-2 py-1">
+              <span class="truncate">Advance · {{ adv.date }} · ₹{{ n2(adv.remaining) }} · {{ adv.narration || 'open advance' }}</span>
+              <button type="button" class="shrink-0 font-semibold text-rose-700" @click="removeAdvance(adv.id)">Hatao</button>
             </div>
           </div>
           <div v-if="showHisab && partySettlement" class="overflow-x-auto rounded bg-white">
