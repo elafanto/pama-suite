@@ -122,7 +122,7 @@ onMounted(async () => {
     <header class="flex items-center justify-between gap-3 mb-5 flex-wrap">
       <div>
         <h1 class="text-2xl font-bold text-navy">Stock Statement</h1>
-        <p class="text-sm text-slate-500">Bank ke liye manual stock statement: Paper, Gum, Stitching Wire, Consumables.</p>
+        <p class="text-sm text-slate-500">Manual stock statement for the bank: paper, gum, stitching wire, and consumables.</p>
       </div>
       <div class="flex gap-2 hide-on-print">
         <button class="pp-btn pp-btn-ghost" @click="newStatement">New</button>
@@ -191,8 +191,8 @@ onMounted(async () => {
             <div>
               <h2 class="font-bold text-navy">{{ STOCK_SEGMENT_LABELS[segment] }}</h2>
               <p class="text-xs text-slate-500">
-                <template v-if="segment === 'paper'">Paper me BF, GSM, Qty aur Rate bharo.</template>
-                <template v-else>Normal item name, qty, unit aur rate bharo.</template>
+                <template v-if="segment === 'paper'">Enter BF, GSM, quantity, and rate for paper.</template>
+                <template v-else>Enter the item name, quantity, unit, and rate.</template>
               </p>
             </div>
             <button type="button" class="pp-btn pp-btn-ghost hide-on-print" @click="addRow(segment)">+ Add Row</button>

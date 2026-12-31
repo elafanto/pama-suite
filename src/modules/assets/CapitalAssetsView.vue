@@ -63,9 +63,9 @@ onMounted(async () => {
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
       <div>
         <h1 class="text-2xl font-bold text-navy">Capital Assets</h1>
-        <p class="text-sm text-slate-500 mt-1">Machinery aur capital goods — consumable inventory se alag.</p>
+        <p class="text-sm text-slate-500 mt-1">Machinery and capital goods — kept separate from consumable inventory.</p>
       </div>
-      <button type="button" class="pp-btn pp-btn-primary" @click="goPurchases">+ Purchase se add karo</button>
+      <button type="button" class="pp-btn pp-btn-primary" @click="goPurchases">+ Add from Purchases</button>
     </div>
 
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
@@ -101,8 +101,8 @@ onMounted(async () => {
 
     <div v-if="loading" class="text-center py-12 text-slate-500">Loading...</div>
     <div v-else-if="filtered.length === 0" class="pp-card p-8 text-center text-slate-500">
-      <p class="mb-2">Abhi koi capital asset nahi hai.</p>
-      <p class="text-sm">Purchase bill me line par <strong>Capital Goods</strong> mark karo (machinery, furniture, vehicle, etc.).</p>
+      <p class="mb-2">No capital assets yet.</p>
+      <p class="text-sm">On a purchase bill, mark the line as <strong>Capital Goods</strong> (machinery, furniture, vehicle, and so on).</p>
     </div>
     <div v-else class="pp-card overflow-x-auto">
       <table class="w-full text-sm">

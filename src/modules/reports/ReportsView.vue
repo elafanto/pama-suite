@@ -422,16 +422,16 @@ async function convertGstrExcelToJson(ev: Event) {
       <p v-if="gstrJsonReviewError" class="text-red-700 whitespace-pre-wrap">{{ gstrJsonReviewError }}</p>
       <template v-else-if="gstrJsonReview">
         <p v-if="gstrJsonReview.ok">
-          <strong>{{ gstrJsonReview.included }}</strong> bill JSON me jayegi.
+          <strong>{{ gstrJsonReview.included }}</strong> bills will be included in the JSON.
         </p>
         <p v-else>
-          File nahi banegi.
-          <span v-if="gstrJsonReview.blocked.length"> {{ gstrJsonReview.blocked.length }} bill ki wajah se. {{ gstrJsonReview.included }} bill theek hain, lekin file tabhi niklegi jab sab theek ho.</span>
-          <span v-else> Neeche wala check fail hai.</span>
+          The file will not be created.
+          <span v-if="gstrJsonReview.blocked.length"> Blocked by {{ gstrJsonReview.blocked.length }} bills. {{ gstrJsonReview.included }} bills are valid, but the file is created only when every bill passes.</span>
+          <span v-else> A check below has failed.</span>
         </p>
         <ul class="space-y-1">
           <li v-for="check in gstrJsonReview.checks" :key="check.label" :class="check.ok ? 'text-emerald-800' : 'text-red-700'">
-            {{ check.ok ? 'OK' : 'RUKA' }} — {{ check.label }}: {{ check.detail }}
+            {{ check.ok ? 'OK' : 'BLOCKED' }} — {{ check.label }}: {{ check.detail }}
           </li>
         </ul>
         <ul v-if="gstrJsonReview.blocked.length" class="text-red-800 text-xs space-y-1">
@@ -440,15 +440,15 @@ async function convertGstrExcelToJson(ev: Event) {
         <button v-if="gstrJsonReview.ok" class="pp-btn pp-btn-primary !py-2" type="button" @click="exportGstrJson">
           JSON file download
         </button>
-        <p v-else class="text-red-700 font-semibold">File download nahi hogi. Pehle upar wali bills theek karo.</p>
+        <p v-else class="text-red-700 font-semibold">The file will not download. Fix the bills listed above first.</p>
       </template>
-      <p v-else class="text-slate-600">Month choose karke upar GSTR-1 JSON dabao. Ruki hui bill ki wajah yahin dikhegi.</p>
+      <p v-else class="text-slate-600">Choose a month and tap GSTR-1 JSON above. The reason a bill is held will appear here.</p>
     </div>
 
     <div class="space-y-2 mb-4 border-b border-slate-200 pb-2">
       <div class="flex flex-wrap items-center gap-1">
-        <span class="w-14 text-[10px] font-bold uppercase text-slate-400">Roz</span>
-        <button type="button" :class="reportTabClass('outstanding')" @click="tab = 'outstanding'">Baqi</button>
+        <span class="w-14 text-[10px] font-bold uppercase text-slate-400">Daily</span>
+        <button type="button" :class="reportTabClass('outstanding')" @click="tab = 'outstanding'">Due</button>
         <button type="button" :class="reportTabClass('sales')" @click="tab = 'sales'">Sales</button>
         <button type="button" :class="reportTabClass('cashbook')" @click="tab = 'cashbook'">Cash book</button>
         <button type="button" :class="reportTabClass('items')" @click="tab = 'items'">Items</button>
@@ -462,7 +462,7 @@ async function convertGstrExcelToJson(ev: Event) {
         <button type="button" :class="reportTabClass('eway')" @click="tab = 'eway'">E-Way</button>
       </div>
       <div class="flex flex-wrap items-center gap-1">
-        <span class="w-14 text-[10px] font-bold uppercase text-slate-400">Purana</span>
+        <span class="w-14 text-[10px] font-bold uppercase text-slate-400">Older</span>
         <button type="button" :class="reportTabClass('activity')" @click="tab = 'activity'">Activity</button>
         <button type="button" :class="reportTabClass('deleted')" @click="tab = 'deleted'">Deleted</button>
       </div>
@@ -534,10 +534,10 @@ async function convertGstrExcelToJson(ev: Event) {
           <div class="flex gap-1">
             <button
               v-for="g in [
-                ['day', 'Din'],
-                ['week', 'Hafta'],
-                ['month', 'Mahina'],
-                ['year', 'Saal'],
+                ['day', 'Day'],
+                ['week', 'Week'],
+                ['month', 'Month'],
+                ['year', 'Year'],
               ]"
               :key="g[0]"
               type="button"
@@ -557,12 +557,12 @@ async function convertGstrExcelToJson(ev: Event) {
             <div class="text-sm font-bold text-slate-700">₹{{ n2(salesCompare.previousTotal) }}</div>
           </div>
           <div>
-            <div class="text-[10px] uppercase tracking-wide text-slate-400">Farq</div>
+            <div class="text-[10px] uppercase tracking-wide text-slate-400">Change</div>
             <div class="text-sm font-bold" :class="salesCompare.delta >= 0 ? 'text-emerald-700' : 'text-rose-700'">
               {{ salesCompare.delta >= 0 ? '+' : '' }}₹{{ n2(salesCompare.delta) }}
             </div>
             <div class="text-[11px]" :class="salesCompare.delta >= 0 ? 'text-emerald-700' : 'text-rose-700'">
-              {{ salesCompare.deltaPct === null ? 'pichhla 0' : `${salesCompare.deltaPct > 0 ? '+' : ''}${salesCompare.deltaPct}%` }}
+              {{ salesCompare.deltaPct === null ? 'prior was 0' : `${salesCompare.deltaPct > 0 ? '+' : ''}${salesCompare.deltaPct}%` }}
             </div>
           </div>
         </div>
@@ -610,7 +610,7 @@ async function convertGstrExcelToJson(ev: Event) {
           </tbody>
         </table>
         <p v-if="!salesMonthRows.length" class="p-8 text-center text-slate-400">
-          Is period me koi sales / purchase nahi.
+          No sales or purchases in this period.
         </p>
       </div>
 
@@ -638,7 +638,7 @@ async function convertGstrExcelToJson(ev: Event) {
           </tbody>
         </table>
         <p v-if="!salesYearRows.length" class="p-8 text-center text-slate-400">
-          Is period me koi sales / purchase nahi.
+          No sales or purchases in this period.
         </p>
       </div>
 
@@ -658,7 +658,7 @@ async function convertGstrExcelToJson(ev: Event) {
               @click="registerSide = 'purchases'"
             >Purchase register</button>
           </div>
-          <span class="text-xs text-slate-500">Excel me dono registers milenge</span>
+          <span class="text-xs text-slate-500">Excel includes both registers</span>
         </div>
         <table v-if="registerSide === 'sales'" class="w-full text-sm">
           <thead>
@@ -701,7 +701,7 @@ async function convertGstrExcelToJson(ev: Event) {
         <p
           v-if="registerSide === 'sales' ? !salesPurchaseSummary.salesRegister.length : !salesPurchaseSummary.purchaseRegister.length"
           class="p-8 text-center text-slate-400"
-        >Is period me bills nahi mile.</p>
+        >No bills found in this period.</p>
       </div>
     </div>
 
@@ -713,7 +713,7 @@ async function convertGstrExcelToJson(ev: Event) {
         <strong>GSTR-1 JSON</strong> = GST portal / return ready-made JSON (same month data).
         <strong>Excel → JSON</strong> converts a downloaded V2.2 Excel into that JSON.
         Same-month deleted bills count only in Table 13 Cancelled, not in B2B/B2C/HSN.
-        File karne ke baad <strong>Billing → Sales History</strong> se us month ko <strong>Lock</strong> kar do.
+        After filing, open <strong>Billing → Sales History</strong> and <strong>Lock</strong> that month.
       </p>
       <table class="w-full text-sm">
         <thead><tr class="border-b"><th class="text-left p-2">Date</th><th>Invoice</th><th>Buyer</th><th>GSTIN</th><th>POS</th><th class="text-right">Taxable</th><th class="text-right">Tax</th><th class="text-right">Total</th></tr></thead>
@@ -791,7 +791,7 @@ async function convertGstrExcelToJson(ev: Event) {
           </div>
           <div class="text-[11px] text-slate-500">{{ r.billCount }} bills · 90+ ₹{{ n2(r.d90plus) }}</div>
         </RouterLink>
-        <p v-if="!agingRows.length" class="pp-card p-6 text-center text-emerald-700 text-sm">Sab bill paid.</p>
+        <p v-if="!agingRows.length" class="pp-card p-6 text-center text-emerald-700 text-sm">All bills are paid.</p>
       </div>
       <div class="hidden lg:block pp-card overflow-x-auto">
         <table class="w-full text-sm">
@@ -807,7 +807,7 @@ async function convertGstrExcelToJson(ev: Event) {
             </tr>
           </tbody>
         </table>
-        <p v-if="!agingRows.length" class="p-8 text-center text-emerald-700">Sab bill paid.</p>
+        <p v-if="!agingRows.length" class="p-8 text-center text-emerald-700">All bills are paid.</p>
       </div>
     </div>
 

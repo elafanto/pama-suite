@@ -81,7 +81,7 @@ const sheetRows = computed((): PricingRow[] => {
 
     <p v-if="error" class="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded p-2 mb-3">{{ error }}</p>
     <p v-else-if="!hasResults" class="text-xs text-slate-500 py-6 text-center">
-      {{ form.calcMode === 'plainSheet' ? 'Sheet size aur paper layers bharein.' : 'Enter dimensions and layers to see live pricing.' }}
+      {{ form.calcMode === 'plainSheet' ? 'Enter sheet size and paper layers.' : 'Enter dimensions and layers to see live pricing.' }}
     </p>
 
     <template v-else-if="isPlainSheet">

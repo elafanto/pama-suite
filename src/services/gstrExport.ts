@@ -742,7 +742,7 @@ function badHsnReason(inv: Invoice): string | null {
   for (const line of checked) {
     if (Math.abs(line.taxable) < 0.005 && Math.abs(line.qty) < 0.005) continue
     const hsn = exportHsnCode(line.hsn)
-    if (!hsnDigitsOk(hsn)) return `HSN ${hsn || 'khali'} galat hai. 4, 6 ya 8 digit chahiye.`
+    if (!hsnDigitsOk(hsn)) return `HSN ${hsn || 'blank'} is invalid. Use 4, 6, or 8 digits.`
   }
   return null
 }
@@ -784,11 +784,11 @@ function historyFaceText(
 /** Per-bill GSTR-1 section for Sales History. Does not rebuild the month JSON. */
 export function gstrBillHistoryLabel(inv: Invoice): GstrBillHistoryLabel {
   if (isDeliveryChallan(inv)) {
-    const reason = 'Delivery challan JSON mein nahi jaati'
+    const reason = 'Delivery challans are not included in JSON'
     return { section: 'Challan', noteKind: '', inJson: false, reason, text: historyFaceText('Challan', '') }
   }
   if (!isTaxInvoice(inv) && !isCreditOrDebitNote(inv)) {
-    const reason = 'Is document JSON mein nahi jaata'
+    const reason = 'This document is not included in JSON'
     return { section: 'B2CS', noteKind: '', inJson: false, reason, text: historyFaceText('B2CS', '') }
   }
 
@@ -806,23 +806,23 @@ export function gstrBillHistoryLabel(inv: Invoice): GstrBillHistoryLabel {
   }
 
   if (!isInvoiceGstrReportable(inv)) {
-    const reason = inv.is_deleted ? 'Deleted — JSON mein nahi' : 'Cancelled — JSON mein nahi'
+    const reason = inv.is_deleted ? 'Deleted — not included in JSON' : 'Cancelled — not included in JSON'
     return { section, noteKind, inJson: false, reason, text: historyFaceText(section, noteKind) }
   }
 
   const reasons: string[] = []
   if (isRegisteredBuyer(inv)) {
     const gstin = buyerGstin(inv)
-    if (!isGstinValid(gstin)) reasons.push(`GSTIN ${gstin || 'khali'} pattern galat hai`)
-    else if (!isGstinChecksumValid(gstin)) reasons.push(`GSTIN ${gstin} checksum galat hai`)
+    if (!isGstinValid(gstin)) reasons.push(`GSTIN ${gstin || 'blank'} pattern is invalid`)
+    else if (!isGstinChecksumValid(gstin)) reasons.push(`GSTIN ${gstin} checksum is invalid`)
   }
   const date = toPortalDate(formatGstrInvoiceDate(inv.date))
-  if (!/^\d{2}-\d{2}-\d{4}$/.test(date)) reasons.push(`date galat hai (${inv.date || 'khali'})`)
-  if (!/^\d{2}$/.test(posCodeFromPlace(formatPlaceOfSupply(inv)))) reasons.push('place of supply galat hai')
+  if (!/^\d{2}-\d{2}-\d{4}$/.test(date)) reasons.push(`date is invalid (${inv.date || 'blank'})`)
+  if (!/^\d{2}$/.test(posCodeFromPlace(formatPlaceOfSupply(inv)))) reasons.push('place of supply is invalid')
   const hsnReason = badHsnReason(inv)
   if (hsnReason) reasons.push(hsnReason)
   const gap = portalValueGap(inv)
-  if (gap != null) reasons.push(`bill value aur tax ka farq ₹${gap.toFixed(2)} hai (₹1 se zyada)`)
+  if (gap != null) reasons.push(`bill value and tax differ by ₹${gap.toFixed(2)} (more than ₹1)`)
 
   const inJson = reasons.length === 0
   return {
@@ -849,21 +849,21 @@ export function reviewGstr1Json(invoices: Invoice[]): GstrJsonReview {
     const reasons: string[] = []
     if (isRegisteredBuyer(inv)) {
       const gstin = buyerGstin(inv)
-      if (!isGstinValid(gstin)) reasons.push(`GSTIN ${gstin || 'khali'} pattern galat hai`)
-      else if (!isGstinChecksumValid(gstin)) reasons.push(`GSTIN ${gstin} checksum galat hai`)
+      if (!isGstinValid(gstin)) reasons.push(`GSTIN ${gstin || 'blank'} pattern is invalid`)
+      else if (!isGstinChecksumValid(gstin)) reasons.push(`GSTIN ${gstin} checksum is invalid`)
     }
     const date = toPortalDate(formatGstrInvoiceDate(inv.date))
-    if (!/^\d{2}-\d{2}-\d{4}$/.test(date)) reasons.push(`date galat hai (${inv.date || 'khali'})`)
-    if (!/^\d{2}$/.test(posCodeFromPlace(formatPlaceOfSupply(inv)))) reasons.push('place of supply galat hai')
+    if (!/^\d{2}-\d{2}-\d{4}$/.test(date)) reasons.push(`date is invalid (${inv.date || 'blank'})`)
+    if (!/^\d{2}$/.test(posCodeFromPlace(formatPlaceOfSupply(inv)))) reasons.push('place of supply is invalid')
     const hsnReason = badHsnReason(inv)
     if (hsnReason) reasons.push(hsnReason)
     const gap = portalValueGap(inv)
-    if (gap != null) reasons.push(`bill value aur tax ka farq ₹${gap.toFixed(2)} hai (₹1 se zyada)`)
+    if (gap != null) reasons.push(`bill value and tax differ by ₹${gap.toFixed(2)} (more than ₹1)`)
     if (!isInterstateGst(inv.gst_type)) intra += 1
     if (isB2clInvoice(inv)) {
       b2clCount += 1
       if (r2(inv.grand_total || 0) <= B2CL_INVOICE_THRESHOLD) {
-        reasons.push('B2CL hai lekin value ₹1,00,000 se zyada nahi hai')
+        reasons.push('Marked B2CL but value is not above ₹1,00,000')
       }
     } else if (
       isTaxInvoice(inv)
@@ -871,7 +871,7 @@ export function reviewGstr1Json(invoices: Invoice[]): GstrJsonReview {
       && isInterstateGst(inv.gst_type)
       && r2(inv.grand_total || 0) > B2CL_INVOICE_THRESHOLD
     ) {
-      reasons.push('₹1,00,000 se upar inter-state B2C hai, B2CL hona chahiye')
+      reasons.push('Inter-state B2C above ₹1,00,000 should be B2CL')
     }
     if (reasons.length) {
       blockedIds.add(inv.id)
@@ -896,17 +896,17 @@ export function reviewGstr1Json(invoices: Invoice[]): GstrJsonReview {
     {
       label: 'GSTIN checksum',
       ok: !blocked.some((row) => /GSTIN/.test(row.reason)),
-      detail: blocked.some((row) => /GSTIN/.test(row.reason)) ? 'Neeche wali bills ka GSTIN galat hai' : 'Pattern aur checksum theek',
+      detail: blocked.some((row) => /GSTIN/.test(row.reason)) ? 'GSTIN on the bills below is invalid' : 'Pattern and checksum are valid',
     },
     {
       label: 'CGST = SGST',
       ok: true,
-      detail: `${intra} intra bill pe CGST aur SGST barabar`,
+      detail: `${intra} intra-state bills have equal CGST and SGST`,
     },
     {
       label: 'Bill value vs tax',
-      ok: !blocked.some((row) => row.reason.includes('farq')),
-      detail: blocked.some((row) => row.reason.includes('farq')) ? 'Kuch bill ki value tax se ₹1 se zyada alag hai' : 'Farq ₹1 ke andar',
+      ok: !blocked.some((row) => row.reason.includes('differ')),
+      detail: blocked.some((row) => row.reason.includes('differ')) ? 'Some bills differ from tax by more than ₹1' : 'Difference is within ₹1',
     },
     {
       label: 'HSN vs invoices',
@@ -918,7 +918,7 @@ export function reviewGstr1Json(invoices: Invoice[]): GstrJsonReview {
     {
       label: 'B2CL ₹1 lakh',
       ok: !blocked.some((row) => row.reason.includes('1,00,000') || row.reason.includes('B2CL')),
-      detail: `${b2clCount} bill B2CL (₹1,00,000 se upar)`,
+      detail: `${b2clCount} B2CL bills (above ₹1,00,000)`,
     },
   ]
   return {
@@ -934,7 +934,7 @@ export function formatGstrReviewError(review: GstrJsonReview): string {
     ...review.blocked.map((row) => `${row.billNo}: ${row.reason}`),
     ...review.checks.filter((check) => !check.ok).map((check) => `${check.label}: ${check.detail}`),
   ]
-  return `JSON nahi bani.\n${lines.join('\n')}`
+  return `JSON was not created.\n${lines.join('\n')}`
 }
 
 function b2bRowToArray(row: GstrB2BExportRow): (string | number)[] {
@@ -1344,7 +1344,7 @@ export async function downloadGstrOfflineJson(opts: {
   try {
     json = buildGstr1PortalJson(payload, { gstin, period: opts.period })
   } catch (e) {
-    const message = e instanceof Error ? e.message : 'JSON nahi bani'
+    const message = e instanceof Error ? e.message : 'JSON was not created'
     return { ok: false, error: message }
   }
   const fp = periodToGstrFp(opts.period) || opts.period.replace('-', '')

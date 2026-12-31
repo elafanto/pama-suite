@@ -260,7 +260,7 @@ export function downloadReelPhysicalVerificationPdf(opts: {
     pageW,
   })
   pdf.setFont('helvetica', 'normal').setFontSize(7.5)
-  pdf.text('Floor pe har reel number milao · Found tick karo · Phys. KG likho agar weigh kiya', L, y)
+  pdf.text('Match each reel number on the floor · Tick Found · Enter physical KG if weighed', L, y)
   y += 5
 
   const cols = [

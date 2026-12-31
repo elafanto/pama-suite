@@ -219,7 +219,7 @@ async function saveEditReel() {
     })
     closeEditReel()
   } catch (err: any) {
-    alert(err?.message || 'Reel update nahi hua.')
+    alert(err?.message || 'Reel could not be updated.')
   }
 }
 
@@ -357,7 +357,7 @@ function applyDiaToRemainingDraft(reel: ReelStock) {
       coreMm: REEL_CORE_DIA_MM,
     })
   } catch (err: any) {
-    alert(err?.message || 'Dia se weight nahi nikla')
+    alert(err?.message || 'Could not calculate weight from diameter')
   }
 }
 const selectableFilteredReels = computed(() =>
@@ -555,7 +555,7 @@ function downloadPhysicalVerificationPdf() {
     firmName: firmStore.activeFirm?.name,
     filterNote: `${reelPdfFilterNote()} · Physical verification`,
   })
-  alert(`Physical verification PDF: ${res.file}\n${res.rows} reel(s) — har reel number + Found/Phys.KG columns.`)
+  alert(`Physical verification PDF: ${res.file}\n${res.rows} reel(s) — each reel number plus Found and Phys. KG columns.`)
 }
 
 function downloadReelDetailCsv() {
@@ -779,20 +779,20 @@ async function saveJob() {
 }
 
 async function saveStage() {
-  if (!stageForm.job_id) return alert('Job select karo')
-  if (stageForm.output_qty <= 0 && stageForm.output_weight <= 0) return alert('Output quantity ya weight enter karo')
-  if (stageForm.stage === 'corrugation' && !stageForm.input_ref_id) return alert('Corrugation ke liye reel select karo')
+  if (!stageForm.job_id) return alert('Select a job')
+  if (stageForm.output_qty <= 0 && stageForm.output_weight <= 0) return alert('Enter output quantity or weight')
+  if (stageForm.stage === 'corrugation' && !stageForm.input_ref_id) return alert('Select a reel for corrugation')
   if (stageForm.stage === 'corrugation' && stageForm.input_ref_id && stageForm.input_weight > 0) {
     const selectedReel = production.reels.find((reel) => reel.id === stageForm.input_ref_id)
     if (selectedReel && stageForm.input_weight > (Number(selectedReel.current_weight) || 0)) {
-      return alert(`Selected reel ${selectedReel.reel_no} me sirf ${n2(selectedReel.current_weight)} KG available hai.`)
+      return alert(`Reel ${selectedReel.reel_no} has only ${n2(selectedReel.current_weight)} KG available.`)
     }
     if (selectedReel) {
       const avail = Number(selectedReel.current_weight) || 0
       const used = stageForm.input_weight
       const remaining = Math.max(0, Math.round((avail - used) * 1000) / 1000)
       const ok = confirm(
-        `Reel ${selectedReel.reel_no} se ${n2(used)} KG feed?\n\nAvailable ${n2(avail)} → Remaining ${n2(remaining)}${remaining <= 0 ? ' (Consumed)' : ''}`,
+        `Feed ${n2(used)} KG from reel ${selectedReel.reel_no}?\n\nAvailable ${n2(avail)} → Remaining ${n2(remaining)}${remaining <= 0 ? ' (Consumed)' : ''}`,
       )
       if (!ok) return
     }
@@ -800,7 +800,7 @@ async function saveStage() {
   try {
     await production.addStage({ ...stageForm })
   } catch (err: any) {
-    alert(err?.message || 'Daily production entry save nahi ho payi.')
+    alert(err?.message || 'Could not save the daily production entry.')
     return
   }
   Object.assign(stageForm, {
@@ -821,10 +821,10 @@ async function saveStage() {
 }
 
 async function saveManualConsumable() {
-  if (!consumableTypes.includes(manualConsumableForm.stock_type)) return alert('Consumable type select karo')
-  if (manualConsumableForm.qty <= 0 && manualConsumableForm.weight <= 0) return alert('Bags / rolls ya weight enter karo')
+  if (!consumableTypes.includes(manualConsumableForm.stock_type)) return alert('Select a consumable type')
+  if (manualConsumableForm.qty <= 0 && manualConsumableForm.weight <= 0) return alert('Enter bags, rolls, or weight')
   if (manualConsumableForm.stock_type === 'ink' && !normalizeInkColor(manualConsumableForm.ink_color)) {
-    return alert('Ink color required hai')
+    return alert('Ink color is required')
   }
   try {
     await production.addManualConsumable({
@@ -838,7 +838,7 @@ async function saveManualConsumable() {
       remark: manualConsumableForm.notes,
     })
   } catch (err: any) {
-    return alert(err?.message || 'Consumable add nahi ho payi')
+    return alert(err?.message || 'Could not add the consumable')
   }
   Object.assign(manualConsumableForm, {
     date: new Date().toISOString().slice(0, 10),
@@ -849,7 +849,7 @@ async function saveManualConsumable() {
     ink_color: manualConsumableForm.stock_type === 'ink' ? manualConsumableForm.ink_color : '',
     notes: '',
   })
-  alert('Consumable lot stock me add ho gaya.')
+  alert('Consumable lot added to stock.')
 }
 
 function selectConsumableForFeed(stockType: ConsumableStockType) {
@@ -877,9 +877,9 @@ function selectConsumableForFeed(stockType: ConsumableStockType) {
 }
 
 async function saveConsumableFeed() {
-  if (!consumableTypes.includes(consumableFeedForm.stock_type)) return alert('Consumable type select karo')
+  if (!consumableTypes.includes(consumableFeedForm.stock_type)) return alert('Select a consumable type')
   if (consumableFeedForm.stock_type === 'ink' && !normalizeInkColor(consumableFeedForm.ink_color)) {
-    return alert('Ink feed ke liye color select / enter karo')
+    return alert('Select or enter a color for the ink feed')
   }
   const toned = consumableFeedForm.stock_type === 'ink'
     ? consumableLotTotals(
@@ -908,7 +908,7 @@ async function saveConsumableFeed() {
   const ok = confirm(
     consumableFeedForm.mode === 'full'
       ? `${label} FULL consume?\n\nQty ${n2(available.qty)} → 0\nWeight ${n2(available.weight)} KG → 0`
-      : `${label} se feed?\n\nQty ${n2(available.qty)} → ${n2(Math.max(0, available.qty - feed.qty))}\nWeight ${n2(available.weight)} → ${n2(Math.max(0, available.weight - feed.weight))} KG`,
+      : `Feed ${label}?\n\nQty ${n2(available.qty)} → ${n2(Math.max(0, available.qty - feed.qty))}\nWeight ${n2(available.weight)} → ${n2(Math.max(0, available.weight - feed.weight))} KG`,
   )
   if (!ok) return
   try {
@@ -923,7 +923,7 @@ async function saveConsumableFeed() {
       remark: consumableFeedForm.notes,
     })
   } catch (err: any) {
-    return alert(err?.message || 'Consumable feed save nahi ho payi')
+    return alert(err?.message || 'Could not save the consumable feed')
   }
   Object.assign(consumableFeedForm, {
     date: new Date().toISOString().slice(0, 10),
@@ -962,10 +962,10 @@ function clearSelection(reelIds: string[]) {
 async function deleteOneReel(reel: ReelStock) {
   const linked = filterReelLinkedMovements(production.movements, [reel.id])
   const historyNote = linked.length
-    ? `\n\nIs reel ki ${linked.length} stock movement(s) bhi soft-delete hongi (history remove).`
+    ? `\n\n${linked.length} stock movement(s) for this reel will also be soft-deleted (history removed).`
     : ''
   const ok = confirm(
-    `Reel ${reel.reel_no} delete karein?\n\nPurchase bill safe rahega — sirf reel stock register + linked movements.\nStatus: ${reel.status}, current ${n2(reel.current_weight)} KG.${historyNote}`,
+    `Delete reel ${reel.reel_no}?\n\nThe purchase bill stays. Only the reel stock register and linked movements are removed.\nStatus: ${reel.status}, current ${n2(reel.current_weight)} KG.${historyNote}`,
   )
   if (!ok) return
   try {
@@ -973,18 +973,18 @@ async function deleteOneReel(reel: ReelStock) {
     clearSelection([reel.id])
     alert(result.reelsDeleted
       ? `Reel deleted (${result.movementsDeleted} movements).`
-      : 'Reel delete nahi hui.')
+      : 'Reel was not deleted.')
   } catch (err: any) {
-    alert(err?.message || 'Reel delete nahi ho payi.')
+    alert(err?.message || 'Could not delete the reel.')
   }
 }
 
 async function deleteAllConsumedReels() {
   const targets = consumedReelsForCleanup.value
-  if (!targets.length) return alert('Koi consumed reel nahi mili.')
+  if (!targets.length) return alert('No consumed reels found.')
   const moveCount = filterReelLinkedMovements(production.movements, targets.map((r) => r.id)).length
   const ok = confirm(
-    `Saari CONSUMED reels delete?\n\n${targets.length} reels + ${moveCount} linked movements soft-delete hongi.\nPurchase bills intact rahenge.\n\nYeh undo nahi hoga (sync ke baad remote pe bhi soft-deleted).`,
+    `Delete all CONSUMED reels?\n\n${targets.length} reels and ${moveCount} linked movements will be soft-deleted.\nPurchase bills stay intact.\n\nThis cannot be undone (after sync they are soft-deleted in the cloud too).`,
   )
   if (!ok) return
   try {
@@ -992,23 +992,23 @@ async function deleteAllConsumedReels() {
     clearSelection(result.reelIds)
     alert(`${result.reelsDeleted} consumed reels deleted (${result.movementsDeleted} movements).`)
   } catch (err: any) {
-    alert(err?.message || 'Consumed reels delete nahi ho payin.')
+    alert(err?.message || 'Could not delete consumed reels.')
   }
 }
 
 async function deleteReelsBeforeDateAction() {
   const before = reelCleanupForm.beforeDate.trim()
-  if (!before) return alert('Before date select karo')
+  if (!before) return alert('Select a before date')
   const targets = reelsBeforeDateForCleanup.value
   if (!targets.length) {
     return alert(reelCleanupForm.consumedOnlyBeforeDate
-      ? `Is date se pehle koi consumed reel nahi mili.`
-      : `Is date se pehle koi reel nahi mili.`)
+      ? `No consumed reels found on or before this date.`
+      : `No reels found on or before this date.`)
   }
   const moveCount = filterReelLinkedMovements(production.movements, targets.map((r) => r.id)).length
   const scope = reelCleanupForm.consumedOnlyBeforeDate ? 'consumed reels' : 'ALL reels (active included)'
   const ok = confirm(
-    `Delete ${scope} created on/before ${before}?\n\n${targets.length} reels + ${moveCount} linked movements soft-delete hongi.\nPurchase bills intact.\n\nConfirm only if sure.`,
+    `Delete ${scope} created on or before ${before}?\n\n${targets.length} reels and ${moveCount} linked movements will be soft-deleted.\nPurchase bills stay intact.\n\nConfirm only if you are sure.`,
   )
   if (!ok) return
   try {
@@ -1018,24 +1018,24 @@ async function deleteReelsBeforeDateAction() {
     clearSelection(result.reelIds)
     alert(`${result.reelsDeleted} reels deleted (${result.movementsDeleted} movements).`)
   } catch (err: any) {
-    alert(err?.message || 'Old reels delete nahi ho payin.')
+    alert(err?.message || 'Could not delete the old reels.')
   }
 }
 
 async function resetAllReelStockAction() {
   const total = production.reels.length
-  if (!total) return alert('Koi reel stock nahi hai.')
+  if (!total) return alert('There is no reel stock.')
   const typed = prompt(
-    `SAARI reel stock soft-delete?\n\n${total} reels (active + consumed) + linked movements.\nPurchase bills / payroll / invoices SAFE.\n\nConfirm ke liye RESET type karein:`,
+    `Soft-delete ALL reel stock?\n\n${total} reels (active and consumed) plus linked movements.\nPurchase bills, payroll, and invoices stay safe.\n\nType RESET to confirm:`,
   )
   if (typed === null) return
   if (String(typed).trim().toUpperCase() !== 'RESET') {
-    return alert('Cancel — RESET type nahi kiya.')
+    return alert('Cancelled — RESET was not typed.')
   }
   try {
     const result = await production.resetAllReelStock()
     selectedReelIds.value = []
-    alert(`Reset done: ${result.reelsDeleted} reels, ${result.movementsDeleted} movements deleted.\nAb naya setup Add Reel se shuru karein.`)
+    alert(`Reset complete: ${result.reelsDeleted} reels and ${result.movementsDeleted} movements deleted.\nStart a new setup with Add Reel.`)
   } catch (err: any) {
     alert(err?.message || 'Reset fail.')
   }
@@ -1072,13 +1072,13 @@ async function updateReelRemainingAction(reel: ReelStock) {
     remainingRemarkDrafts[reel.id] = ''
     if (remaining <= 0) clearSelection([reel.id])
   } catch (err: any) {
-    alert(err?.message || 'Remaining update nahi hua.')
+    alert(err?.message || 'Remaining weight was not updated.')
   }
 }
 
 async function fullConsumeSelectedAction() {
   const targets = selectedActiveReels.value
-  if (!targets.length) return alert('Pehle active reels select karo (checkbox).')
+  if (!targets.length) return alert('Select active reels first (use the checkboxes).')
   const total = targets.reduce((s, r) => s + (Number(r.current_weight) || 0), 0)
   const nos = targets.map((r) => r.reel_no).join(', ')
   const remark = consumeRemarkDraft.value.trim()
@@ -1120,16 +1120,16 @@ async function saveManualReel() {
     deckle_mm: manualReelForm.deckle_mm,
     deckle_inch: manualReelForm.deckle_inch,
   })
-  if (deckle.deckle_mm <= 0) return alert('Deckle (inch ya mm) enter karo')
+  if (deckle.deckle_mm <= 0) return alert('Enter deckle in inches or mm')
 
   const lines = manualReelLines.value.map((l) => ({
     reel_no: l.reel_no.trim(),
     opening_weight: Number(l.opening_weight) || 0,
   }))
-  if (!lines.length) return alert('Kam se kam 1 reel row chahiye')
+  if (!lines.length) return alert('At least one reel row is required')
   for (let i = 0; i < lines.length; i++) {
     if (!lines[i].reel_no) return alert(`Row ${i + 1}: reel number required`)
-    if (lines[i].opening_weight <= 0) return alert(`Row ${i + 1}: Opening KG enter karo`)
+    if (lines[i].opening_weight <= 0) return alert(`Row ${i + 1}: enter opening KG`)
   }
   const dupList = findDuplicateReelNosInList(lines.map((l) => l.reel_no))
   if (dupList.length) {
@@ -1145,7 +1145,7 @@ async function saveManualReel() {
 
   if (lines.length > 1) {
     const ok = confirm(
-      `${lines.length} reels add karenge?\n\n`
+      `${lines.length} reels will be added.\n\n`
       + `Mill: ${manualReelForm.supplier_name}\n`
       + `GSM ${manualReelForm.gsm} / BF ${manualReelForm.bf} / ${deckle.deckle_size}\n`
       + `Condition: ${manualReelForm.intake_condition}\n`
@@ -1173,10 +1173,10 @@ async function saveManualReel() {
       lines,
     })
     alert(created.length === 1
-      ? 'Reel stock me add ho gaya.'
-      : `${created.length} reels stock me add ho gaye.`)
+      ? 'Reel added to stock.'
+      : `${created.length} reels added to stock.`)
   } catch (err: any) {
-    alert(err?.message || 'Reel add nahi ho payi.')
+    alert(err?.message || 'Could not add the reel.')
     return
   }
 
@@ -1187,7 +1187,7 @@ async function saveManualReel() {
 }
 
 function closeJob(id: string) {
-  if (confirm('Is job ko close karna hai?')) production.closeJob(id)
+  if (confirm('Close this job?')) production.closeJob(id)
 }
 
 onMounted(async () => {
@@ -1202,7 +1202,7 @@ onMounted(async () => {
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
       <div>
         <h1 class="text-2xl font-bold tracking-tight">Production</h1>
-        <p class="text-sm text-slate-500">Daily production, reel stock, waste, WIP aur finished box tracking</p>
+        <p class="text-sm text-slate-500">Daily production, reel stock, waste, WIP, and finished-box tracking</p>
       </div>
       <div class="flex flex-wrap gap-2">
         <button v-for="tab in tabItems" :key="tab.id" @click="activeTab = tab.id" class="pp-btn" :class="activeTab === tab.id ? 'pp-btn-primary' : 'pp-btn-ghost'">
@@ -1613,12 +1613,12 @@ onMounted(async () => {
               <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs" @click="downloadPhysicalVerificationPdf">Verify PDF</button>
               <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs" @click="downloadReelDetailCsv">CSV</button>
               <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs" @click="downloadReelWisePdf">PDF</button>
-              <RouterLink to="/purchases" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs no-underline">Purchase se</RouterLink>
+              <RouterLink to="/purchases" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs no-underline">From Purchases</RouterLink>
               <button type="button" class="pp-btn pp-btn-danger !py-1 !px-2 text-xs" @click="resetAllReelStockAction">Reset stock</button>
             </div>
           </details>
           <p v-if="!selectableFilteredReels.length" class="mt-2 text-xs text-amber-800">
-            Active reel nahi. Pehle Add Reel se stock daalo.
+            No active reels. Add stock with Add Reel first.
           </p>
         </div>
         <div>
@@ -1643,8 +1643,8 @@ onMounted(async () => {
               <th class="p-3" :class="reelSort.thClass('bf')" @click="reelSort.toggle('bf')">BF{{ reelSort.indicator('bf') }}</th>
               <th class="p-3" :class="reelSort.thClass('color')" @click="reelSort.toggle('color')">Color{{ reelSort.indicator('color') }}</th>
               <th class="p-3" :class="reelSort.thClass('rate', 'right')" @click="reelSort.toggle('rate', 'desc')" title="₹ per KG">Rate ₹/KG{{ reelSort.indicator('rate') }}</th>
-              <th class="p-3" title="Add / Edit pe jo remark">For</th>
-              <th class="p-3" title="Consume pe likha remark / job">On</th>
+              <th class="p-3" title="Remark entered when adding or editing">For</th>
+              <th class="p-3" title="Remark or job recorded when consumed">On</th>
               <th class="p-3" :class="reelSort.thClass('opening', 'right')" @click="reelSort.toggle('opening', 'desc')">Opening KG{{ reelSort.indicator('opening') }}</th>
               <th class="p-3" :class="reelSort.thClass('current', 'right')" @click="reelSort.toggle('current', 'desc')">Qty left{{ reelSort.indicator('current') }}</th>
               <th class="p-3 text-right" title="Remaining KG or diameter">Left</th>
@@ -1755,12 +1755,12 @@ onMounted(async () => {
                     v-model="remainingRemarkDrafts[reel.id]"
                     class="pp-input !py-0.5 !text-[11px] w-24"
                     placeholder="Remark"
-                    title="Kis party / order / job pe use hui"
+                    title="Party, order, or job this was used on"
                   />
                   <button
                     type="button"
                     class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]"
-                    title="Galat specification correct karo"
+                    title="Correct an incorrect specification"
                     @click="openEditReel(reel)"
                   >Edit</button>
                   <button
@@ -1781,12 +1781,12 @@ onMounted(async () => {
             </tr>
             <tr v-if="filteredReels.length === 0">
               <td colspan="16" class="p-8 text-center text-slate-500">
-                <p class="font-semibold text-navy mb-1">Abhi list khali hai</p>
+                <p class="font-semibold text-navy mb-1">This list is empty</p>
                 <p class="text-sm">
-                  Right side <b>Add Reel (stock)</b> se mill/GSM/BF/deckle set karke
-                  Reel No + Opening KG rows add karo.
-                  <b>For (party/order)</b> remark me party/item likho; consume pe
-                  <b>Use remark</b> se dikhega kis pe use hui.
+                  On the right, set mill, GSM, BF, and deckle in <b>Add Reel (stock)</b>,
+                  then add reel number and opening KG rows.
+                  Put the party or item in <b>For (party/order)</b>. On consume,
+                  <b>Use remark</b> shows what it was used on.
                 </p>
               </td>
             </tr>
@@ -1800,7 +1800,7 @@ onMounted(async () => {
         <div class="pp-card p-6 space-y-3">
           <h2 class="font-semibold border-b pb-2">Delete old data</h2>
           <p class="text-xs text-slate-500">
-            Sirf reel stock register + linked movements soft-delete. Purchase bills nahi chhedte.
+            Soft-deletes only the reel stock register and linked movements. Purchase bills are not changed.
           </p>
           <div class="rounded border border-slate-200 bg-slate-50 p-3 space-y-2">
             <div class="flex items-center justify-between gap-2 text-sm">
@@ -1824,7 +1824,7 @@ onMounted(async () => {
             </div>
             <label class="flex items-start gap-2 text-sm cursor-pointer">
               <input v-model="reelCleanupForm.consumedOnlyBeforeDate" type="checkbox" class="mt-0.5" />
-              <span class="text-xs text-slate-600">Sirf consumed reels (active stock safe — recommended)</span>
+              <span class="text-xs text-slate-600">Consumed reels only (active stock stays safe — recommended)</span>
             </label>
             <div class="flex items-center justify-between gap-2 text-sm">
               <span>Matching</span>
@@ -1845,7 +1845,7 @@ onMounted(async () => {
         <div id="add-reel" class="pp-card p-4 sm:p-6 space-y-3">
           <h2 class="sticky top-0 z-30 -mx-4 sm:-mx-6 -mt-4 sm:-mt-6 mb-1 border-b border-slate-200 bg-white px-4 sm:px-6 py-2 font-semibold">Add Reel</h2>
           <p class="text-xs text-slate-500">
-            Upar mill/GSM/BF/color/deckle set karo → No. of reels → neeche har reel ka number + Opening KG.
+            Set mill, GSM, BF, color, and deckle above, then the number of reels, then each reel number and opening KG below.
           </p>
 
           <div class="grid grid-cols-2 gap-3">
@@ -1947,7 +1947,7 @@ onMounted(async () => {
                 step="0.01"
                 class="pp-input text-right font-mono"
                 placeholder="Optional"
-                title="Blank / 0 = rate nahi — average me count nahi hoga"
+                title="Blank or 0 means no rate — it is excluded from the average"
               />
             </div>
             <div class="col-span-2">
@@ -1955,7 +1955,7 @@ onMounted(async () => {
               <input
                 v-model="manualReelForm.remark"
                 class="pp-input"
-                placeholder="Kis party / kis item ki reel — e.g. UK Paper · 3-ply"
+                placeholder="Which party or item — e.g. UK Paper · 3-ply"
               />
             </div>
           </div>
@@ -1989,12 +1989,12 @@ onMounted(async () => {
             </table>
           </div>
           <p v-if="manualReelDupInList.length" class="text-xs text-red-700 bg-red-50 border border-red-200 rounded p-2">
-            List me duplicate reel no: {{ manualReelDupInList.join(', ') }}
+            Duplicate reel numbers in this list: {{ manualReelDupInList.join(', ') }}
           </p>
           <p v-else-if="manualReelDupInStock.length" class="text-xs text-red-700 bg-red-50 border border-red-200 rounded p-2">
-            Pehle se stock me hai: {{ manualReelDupInStock.join(', ') }}
+            Already in stock: {{ manualReelDupInStock.join(', ') }}
           </p>
-          <p v-else class="text-[11px] text-slate-400">Har reel number firm me unique hona chahiye (case-insensitive).</p>
+          <p v-else class="text-[11px] text-slate-400">Each reel number must be unique for the firm (case-insensitive).</p>
 
           <button
             type="button"
@@ -2037,7 +2037,7 @@ onMounted(async () => {
       <div class="space-y-6">
         <div class="pp-card p-6 space-y-3">
           <h2 class="font-semibold border-b pb-2">Add Lot (manual)</h2>
-          <p class="text-xs text-slate-500">Gum / ink / stitching wire / strapping — pack size × bags. Numbering nahi chahiye.</p>
+          <p class="text-xs text-slate-500">Gum, ink, stitching wire, and strapping — pack size × bags. No reel numbering.</p>
           <div>
             <label class="pp-label">Date</label>
             <input v-model="manualConsumableForm.date" type="date" class="pp-input" />
@@ -2084,7 +2084,7 @@ onMounted(async () => {
 
         <div class="pp-card p-6 space-y-3">
           <h2 class="font-semibold border-b pb-2">Quick Feed (FIFO)</h2>
-          <p class="text-xs text-slate-500">Type-wise feed — pehle oldest lots se cut. Remark party/job ke liye.</p>
+          <p class="text-xs text-slate-500">Feed by type — oldest lots are consumed first. Use the remark for the party or job.</p>
           <div>
             <label class="pp-label">Date</label>
             <input v-model="consumableFeedForm.date" type="date" class="pp-input" />
@@ -2101,17 +2101,17 @@ onMounted(async () => {
               v-model="consumableFeedForm.ink_color"
               class="pp-input"
               list="ink-color-feed-suggestions"
-              placeholder="Kaunsa color feed"
+              placeholder="Which color to feed"
             />
             <datalist id="ink-color-feed-suggestions">
               <option v-for="c in inkColorOptions" :key="c" :value="c" />
             </datalist>
-            <p class="text-[11px] text-slate-400 mt-0.5">FIFO sirf isi color ke lots se chalega.</p>
+            <p class="text-[11px] text-slate-400 mt-0.5">FIFO uses lots of this color only.</p>
           </div>
           <div>
             <label class="pp-label">Feed mode *</label>
             <select v-model="consumableFeedForm.mode" class="pp-input">
-              <option value="partial">Partial — bags / KG kam</option>
+              <option value="partial">Partial — reduce bags / KG</option>
               <option value="full">Full consume — type zero</option>
             </select>
           </div>
@@ -2126,7 +2126,7 @@ onMounted(async () => {
             </div>
           </div>
           <div>
-            <label class="pp-label">Remark (kis kaam me)</label>
+            <label class="pp-label">Remark (used for)</label>
             <textarea v-model="consumableFeedForm.notes" class="pp-input min-h-[70px]" placeholder="Party / job / machine..."></textarea>
           </div>
           <button type="button" class="pp-btn pp-btn-primary w-full" @click="saveConsumableFeed">Confirm Feed</button>
@@ -2189,7 +2189,7 @@ onMounted(async () => {
                   </td>
                 </tr>
                 <tr v-if="activeConsumableLots.length === 0">
-                  <td colspan="8" class="p-8 text-center text-slate-400">No active lots — left se add karo ya purchase confirm karo.</td>
+                  <td colspan="8" class="p-8 text-center text-slate-400">No active lots — add one on the left, or confirm a purchase.</td>
                 </tr>
               </tbody>
             </table>
@@ -2289,7 +2289,7 @@ onMounted(async () => {
               <input v-model="showBreakdownZeroStock" type="checkbox" class="h-3.5 w-3.5" />
               Show zero stock
             </label>
-            <button type="button" class="pp-btn pp-btn-primary !py-1.5 !px-3 text-xs" title="Har reel number + Found/Phys.KG" @click="downloadPhysicalVerificationPdf">Physical verify PDF</button>
+            <button type="button" class="pp-btn pp-btn-primary !py-1.5 !px-3 text-xs" title="Each reel number plus Found and Phys. KG" @click="downloadPhysicalVerificationPdf">Physical verify PDF</button>
             <button type="button" class="pp-btn pp-btn-ghost !py-1.5 !px-3 text-xs" title="CSV with every reel number" @click="downloadReelDetailCsv">CSV Reel detail</button>
             <button type="button" class="pp-btn pp-btn-ghost !py-1.5 !px-3 text-xs" @click="downloadReelWisePdf">PDF Reel-wise</button>
             <button type="button" class="pp-btn pp-btn-primary !py-1.5 !px-3 text-xs" @click="downloadAbstractPdf()">PDF Abstract</button>
@@ -2431,7 +2431,7 @@ onMounted(async () => {
         <h3 class="font-semibold text-navy">Edit reel specification</h3>
         <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs" @click="closeEditReel">Close</button>
       </div>
-      <p class="text-xs text-slate-500">GSM / BF / deckle / type / mill / reel no sahi karo. Stock KG change nahi hota — uske liye Remaining Update use karo.</p>
+      <p class="text-xs text-slate-500">Correct GSM, BF, deckle, type, mill, and reel number. Stock KG does not change here — use Remaining Update for that.</p>
       <div class="grid grid-cols-2 gap-3">
         <div class="col-span-2">
           <label class="pp-label">Reel No *</label>

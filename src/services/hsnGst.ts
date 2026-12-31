@@ -158,11 +158,11 @@ export function buildBillGstConfirmMessage(
     return formatHsnGstConfirmLine(row.name, hsn4, row.gst, lookups.get(hsn4) || lookupHsnGstLocal(hsn4))
   })
   return [
-    'Bill save se pehle HSN → GST slab verify karein:',
+    'Verify HSN → GST slab before saving the bill:',
     '',
     ...lines,
     '',
-    'Continue karein?',
+    'Continue?',
   ].join('\n')
 }
 

@@ -47,7 +47,7 @@ function formatBytes(bytes: number): string {
 
 export function validateDocumentFileSize(file: File): void {
   if (file.size > DOCUMENT_MAX_BYTES) {
-    throw new Error(`${file.name}: file ${formatBytes(file.size)} hai. Maximum ${formatBytes(DOCUMENT_MAX_BYTES)} allowed.`)
+    throw new Error(`${file.name}: file is ${formatBytes(file.size)}. Maximum allowed is ${formatBytes(DOCUMENT_MAX_BYTES)}.`)
   }
 }
 
@@ -116,15 +116,15 @@ export async function attachDocumentFromFile(input: AttachDocumentInput): Promis
   const prepared = await prepareDocumentFile(input.file)
   if (prepared.blob.size > DOCUMENT_MAX_BYTES) {
     throw new Error(
-      `${input.file.name}: file ${formatBytes(prepared.blob.size)} hai after compression. `
-      + `Maximum ${formatBytes(DOCUMENT_MAX_BYTES)} allowed — chhota PDF ya kam pages wali file use karein.`,
+      `${input.file.name}: file is ${formatBytes(prepared.blob.size)} after compression. `
+      + `Maximum ${formatBytes(DOCUMENT_MAX_BYTES)} allowed — use a smaller PDF or a file with fewer pages.`,
     )
   }
 
   const stats = await getDocumentStorageStats(firmId)
   if (stats.shouldWarnMobile) {
     const proceed = confirm(
-      `Phone par document cache ${formatBytes(stats.localBytes)} ho chuka hai.\n\nPhir bhi ye file save karein? Purani files Sync + ZIP export se manage kar sakte ho.`,
+      `Document cache on this phone is ${formatBytes(stats.localBytes)}.\n\nSave this file anyway? Older files can be managed with Sync and ZIP export.`,
     )
     if (!proceed) return null
   }
@@ -330,12 +330,12 @@ async function blobToShareFile(rec: DocumentAttachment, blob: Blob): Promise<Fil
 export async function shareEntityDocument(entityType: DocumentEntityType, entityId: string): Promise<boolean> {
   const rec = await getAttachmentForEntity(entityType, entityId)
   if (!rec) {
-    alert('Share ke liye saved file nahi mili.')
+    alert('No saved file found to share.')
     return false
   }
   const blob = await downloadAttachmentBlob(rec.id)
   if (!blob) {
-    alert('File load nahi ho payi. Pehle Sync karein.')
+    alert('Could not load the file. Sync first.')
     return false
   }
   const file = await blobToShareFile(rec, blob)
@@ -349,7 +349,7 @@ export async function shareEntityDocument(entityType: DocumentEntityType, entity
     return true
   }
   await downloadEntityDocument(entityType, entityId)
-  alert('Is device par direct share supported nahi. File download ho gayi — WhatsApp se manually bhejein.')
+  alert('Direct share is not supported on this device. The file was downloaded — send it manually on WhatsApp.')
   return false
 }
 
@@ -371,21 +371,21 @@ export async function shareEntityDocumentWhatsApp(entityType: DocumentEntityType
   const text = encodeURIComponent(`${rec.party_name} bill ${rec.doc_no} (${rec.doc_date})`)
   window.open(`https://wa.me/?text=${text}`, '_blank', 'noopener,noreferrer')
   await downloadEntityDocument(entityType, entityId)
-  alert('WhatsApp text link khula. File download bhi ho gayi — attachment ke taur par bhejein.')
+  alert('WhatsApp text link opened. The file was also downloaded — send it as an attachment.')
   return true
 }
 
 export async function openEntityDocument(entityType: DocumentEntityType, entityId: string): Promise<boolean> {
   const rec = await getAttachmentForEntity(entityType, entityId)
   if (!rec) {
-    alert('Is bill/voucher ki file save nahi hui.')
+    alert('No file is saved for this bill or voucher.')
     return false
   }
   const blob = await downloadAttachmentBlob(rec.id)
   if (!blob) {
     alert(rec.upload_status === 'pending'
-      ? 'File abhi cloud par upload nahi hui. Sync karein ya internet check karein.'
-      : 'File download nahi ho payi.')
+      ? 'The file has not been uploaded to the cloud yet. Sync, or check your internet connection.'
+      : 'Could not download the file.')
     return false
   }
   const url = URL.createObjectURL(blob)

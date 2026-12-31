@@ -56,21 +56,21 @@ export function settlementHeadline(lines: SettlementLine[], advance: number) {
   const open = bills.filter((line) => line.remaining > 0.01)
   const parts: string[] = []
 
-  if (opening && opening.remaining > 0.01) parts.push(`Opening ${inr(opening.remaining)} baaki`)
-  else if (opening) parts.push('Opening cover')
+  if (opening && opening.remaining > 0.01) parts.push(`Opening ${inr(opening.remaining)} remaining`)
+  else if (opening) parts.push('Opening is covered')
 
   const lastCovered = covered[covered.length - 1]
   const nextOpen = open[0]
   if (lastCovered && nextOpen) {
-    parts.push(`${shortLedgerDate(lastCovered.date)} tak settle (${lastCovered.refNo}). ${nextOpen.refNo} par ${inr(nextOpen.remaining)} baaki`)
+    parts.push(`Settled through ${shortLedgerDate(lastCovered.date)} (${lastCovered.refNo}). ${inr(nextOpen.remaining)} remaining on ${nextOpen.refNo}`)
   } else if (!nextOpen && lastCovered) {
-    parts.push(`${shortLedgerDate(lastCovered.date)} tak saare bill cover (${lastCovered.refNo})`)
+    parts.push(`All bills settled through ${shortLedgerDate(lastCovered.date)} (${lastCovered.refNo})`)
   } else if (nextOpen && !lastCovered) {
-    parts.push(`${nextOpen.refNo} se khula, ${inr(nextOpen.remaining)} baaki`)
+    parts.push(`Open from ${nextOpen.refNo}. ${inr(nextOpen.remaining)} remaining`)
   }
 
   const held = bills.filter((line) => line.hold && line.remaining > 0.01)
-  if (held.length) parts.push(`${held.map((line) => line.refNo).join(', ')} hold par hai, FIFO ne chhoda`)
+  if (held.length) parts.push(`${held.map((line) => line.refNo).join(', ')} on hold. Excluded from allocation`)
   if (advance > 0.01) parts.push(`Advance ${inr(advance)}`)
-  return parts.join('. ') || 'Abhi koi bill nahi'
+  return parts.join('. ') || 'No bills yet.'
 }

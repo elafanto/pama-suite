@@ -292,12 +292,12 @@ export function describeBillCancelMoney(billId: string, vouchers: Voucher[]): Bi
     let line: string
     if (plan.action === 'delete') {
       reverseRupees = round2(reverseRupees + amount)
-      line = `${voucherNo}: ₹${inr(amount)} — poori receipt reverse`
+      line = `${voucherNo}: ₹${inr(amount)} — full receipt will be reversed`
     } else if (plan.action === 'update') {
       reverseRupees = round2(reverseRupees + amount)
-      line = `${voucherNo}: ₹${inr(amount)} — is bill se reverse, baaki bills ki receipt rahegi`
+      line = `${voucherNo}: ₹${inr(amount)} — reversed from this bill. The receipt for the other bills will remain`
     } else {
-      line = `${voucherNo}: pehle se is bill se hata hua hai`
+      line = `${voucherNo}: already removed from this bill`
     }
     rows.push({ id: voucher.id, voucherNo, amount, action: plan.action, line })
   }
@@ -305,16 +305,16 @@ export function describeBillCancelMoney(billId: string, vouchers: Voucher[]): Bi
   const receiptCount = rows.filter((row) => row.action !== 'none').length
   const bits: string[] = []
   if (!covering.length) {
-    bits.push('Is bill par koi receipt nahi. Sirf bill cancel hogi.')
+    bits.push('No receipt on this bill. Only the bill will be cancelled.')
   } else if (!receiptCount) {
-    bits.push('Is bill ki receipt pehle se hat chuki hai. Sirf bill cancel hogi.')
+    bits.push('The receipt for this bill was already removed. Only the bill will be cancelled.')
     bits.push(...rows.map((row) => row.line))
   } else {
-    bits.push(`${receiptCount} receipt, ₹${inr(reverseRupees)} reverse hoga.`)
+    bits.push(`${receiptCount} receipt(s). ₹${inr(reverseRupees)} will be reversed.`)
     bits.push(...rows.map((row) => row.line))
   }
   if (advanceStays) {
-    bits.push('Alag advance is receipt se nahi katega. Advance khata pe rahega.')
+    bits.push('The separate advance will not be reduced by this receipt. The advance will remain on the ledger.')
   }
 
   return {

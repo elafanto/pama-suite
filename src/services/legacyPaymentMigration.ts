@@ -140,7 +140,7 @@ export function planLegacyPaymentsToOnAccount(opts: {
       writeOff: split.writeOff,
       billId: bill.id,
       billNo: bill.bill_no,
-      narration: `${onAccountNarration(bill.party_name || 'Customer', '', `purana payment ${bill.bill_no}, amount same`)} | ${legacyPayMarker(bill.id)}`,
+      narration: `${onAccountNarration(bill.party_name || 'Customer', '', `Legacy payment ${bill.bill_no}, same amount`)} | ${legacyPayMarker(bill.id)}`,
     })
   }
 
@@ -159,7 +159,7 @@ export function planLegacyPaymentsToOnAccount(opts: {
       writeOff: split.writeOff,
       billId: bill.id,
       billNo: bill.bill_no || bill.id.slice(0, 8),
-      narration: `${onAccountNarration(bill.supplier_name || 'Vendor', '', `purana payment ${bill.bill_no || ''}, amount same`)} | ${legacyPayMarker(bill.id)}`,
+      narration: `${onAccountNarration(bill.supplier_name || 'Vendor', '', `Legacy payment ${bill.bill_no || ''}, same amount`)} | ${legacyPayMarker(bill.id)}`,
     })
   }
 

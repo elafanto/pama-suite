@@ -300,7 +300,7 @@ async function generateJson<T>(
   label: string,
   options: GenerateJsonOptions = {},
 ): Promise<T> {
-  if (!apiKey) throw new Error('Gemini API key missing — Settings me save karo')
+  if (!apiKey) throw new Error('Gemini API key missing — save it in Settings')
 
   const timeoutMs = options.timeoutMs ?? GEMINI_TIMEOUT_MS
   const maxAttempts = options.maxAttempts ?? GEMINI_MAX_ATTEMPTS

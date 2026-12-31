@@ -61,7 +61,7 @@ export async function exportGstAuditZip(params: {
     .toArray()
 
   if (!rows.length) {
-    return { ok: false, error: `${params.fy.label} me koi saved document nahi mila.` }
+    return { ok: false, error: `No saved documents found for ${params.fy.label}.` }
   }
 
   const zip = new JSZip()
@@ -96,7 +96,7 @@ export async function exportGstAuditZip(params: {
     `Financial Year: ${params.fy.label} (${params.fy.from} to ${params.fy.to})`,
     `Files included: ${fileCount}`,
     `Folder layout: Purchases|Sales|Vouchers / Party / YYYY-MM / renamed-file`,
-    `original_name column = phone se upload hone wala asli filename (audit trail).`,
+    `original_name column = the original filename uploaded from the device (audit trail).`,
   ].join('\n'))
 
   const content = await zip.generateAsync({ type: 'blob' })

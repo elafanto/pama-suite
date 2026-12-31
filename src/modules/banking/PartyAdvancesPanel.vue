@@ -89,8 +89,8 @@ function onPartyPick() {
 }
 
 async function saveAdvance() {
-  if (!form.party_name.trim()) return alert('Party select / type karein')
-  if (!(form.amount > 0)) return alert('Amount 0 se zyada hona chahiye')
+  if (!form.party_name.trim()) return alert('Select or enter a party.')
+  if (!(form.amount > 0)) return alert('Amount must be greater than zero.')
   busy.value = true
   try {
     onPartyPick()
@@ -114,7 +114,7 @@ async function saveAdvance() {
 }
 
 async function reverseAdvance(id: string, partyName: string) {
-  if (!confirm(`Advance reverse / delete karein?\n\n${partyName}`)) return
+  if (!confirm(`Reverse or delete this advance?\n\n${partyName}`)) return
   busy.value = true
   try {
     await advanceStore.reverse(id)
@@ -141,7 +141,7 @@ async function refresh() {
       <div>
         <h2 class="font-semibold text-navy">Party Advances</h2>
         <p class="text-xs text-slate-500">
-          Bina bill ke customer receipt / vendor payment — baad me invoice ya purchase pe apply karo.
+          A customer receipt or vendor payment recorded without a bill. Apply it later to an invoice or purchase.
         </p>
       </div>
       <button type="button" class="pp-btn pp-btn-ghost !py-1.5 text-xs ml-auto" :disabled="busy" @click="refresh">Refresh</button>
@@ -166,8 +166,8 @@ async function refresh() {
     <div class="pp-card p-3 space-y-2">
       <input v-model="search" type="search" class="pp-input w-full text-sm" placeholder="Party, narration" />
       <div class="flex gap-2 overflow-x-auto">
-        <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'open' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'open'">Khula</button>
-        <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'all' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'all'">Sab</button>
+        <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'open' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'open'">Open</button>
+        <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'all' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'all'">All</button>
         <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'in' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'in'">Customer</button>
         <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'out' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'out'">Vendor</button>
       </div>
@@ -197,7 +197,7 @@ async function refresh() {
           @click="reverseAdvance(row.id, row.party_name)"
         >Reverse</button>
       </article>
-      <p v-if="!rows.length" class="text-center text-sm text-slate-400 py-6">Koi advance nahi.</p>
+      <p v-if="!rows.length" class="text-center text-sm text-slate-400 py-6">No advances.</p>
     </div>
 
     <div class="hidden lg:block pp-card overflow-x-auto">
@@ -244,7 +244,7 @@ async function refresh() {
             </td>
           </tr>
           <tr v-if="!rows.length">
-            <td colspan="9" class="p-8 text-center text-slate-400">Koi advance nahi. “Record Advance” se pehli entry banao.</td>
+            <td colspan="9" class="p-8 text-center text-slate-400">No advances. Use “Record Advance” to add the first entry.</td>
           </tr>
         </tbody>
       </table>
@@ -263,8 +263,8 @@ async function refresh() {
           <div>
             <label class="pp-label">Type</label>
             <select v-model="form.direction" class="pp-input">
-              <option value="in">Customer advance (paisa ANDAR)</option>
-              <option value="out">Vendor advance (paisa BAHAR)</option>
+              <option value="in">Customer advance (money in)</option>
+              <option value="out">Vendor advance (money out)</option>
             </select>
           </div>
           <div>
@@ -291,7 +291,7 @@ async function refresh() {
         </div>
         <label class="flex items-center gap-2 text-sm text-slate-700">
           <input v-model="form.postVoucher" type="checkbox" class="rounded" />
-          Accounting voucher post karo
+          Post an accounting voucher
         </label>
         <div class="flex gap-2 justify-end pt-2">
           <button type="button" class="pp-btn pp-btn-ghost" @click="showModal = false">Cancel</button>

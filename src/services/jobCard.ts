@@ -62,8 +62,8 @@ const JobCardGenerator = (function () {
     const outerMM = showBoth ? ` <span class="smaller" style="color:#64748b">(${Math.round(outer.L)}×${Math.round(outer.W)}×${Math.round(outer.H)} mm)</span>` : '';
 
     return `<div class="row">
-      <div class="col"><span class="label">अंदर (Inner):</span> <span class="value mono">${innerStr}</span>${innerMM}</div>
-      <div class="col"><span class="label">बाहर (Outer):</span> <span class="value mono">${outerStr}</span>${outerMM}</div>
+      <div class="col"><span class="label">Inner:</span> <span class="value mono">${innerStr}</span>${innerMM}</div>
+      <div class="col"><span class="label">Outer:</span> <span class="value mono">${outerStr}</span>${outerMM}</div>
     </div>`;
   }
 
@@ -224,67 +224,67 @@ const JobCardGenerator = (function () {
     return `
       <div class="card">
         <div class="card-header">
-          <div class="card-title">📋 मास्टर कार्ड (कवर पेज)</div>
-          <div class="card-job">कार्य संख्या: <span class="mono bold">${safe(jc.jobNumber)}</span></div>
+          <div class="card-title">📋 Master card (cover)</div>
+          <div class="card-job">Job no.: <span class="mono bold">${safe(jc.jobNumber)}</span></div>
         </div>
 
         <div class="row">
-          <div class="col"><span class="label">कंपनी:</span> <span class="value">${safe(jc.companyName)}</span></div>
-          <div class="col"><span class="label">प्राथमिकता:</span> <span class="value">${safe(jc.priority, 'सामान्य')}</span></div>
+          <div class="col"><span class="label">Company:</span> <span class="value">${safe(jc.companyName)}</span></div>
+          <div class="col"><span class="label">Priority:</span> <span class="value">${safe(jc.priority, 'Normal')}</span></div>
         </div>
         <div class="row">
-          <div class="col"><span class="label">ग्राहक (Party):</span> <span class="value bold">${safe(f.customerName)}</span></div>
-          <div class="col"><span class="label">बॉक्स नाम:</span> <span class="value bold">${safe(f.boxName, '-')}</span></div>
+          <div class="col"><span class="label">Customer:</span> <span class="value bold">${safe(f.customerName)}</span></div>
+          <div class="col"><span class="label">Box name:</span> <span class="value bold">${safe(f.boxName, '-')}</span></div>
         </div>
         <div class="row">
-          <div class="col"><span class="label">संपर्क:</span> <span class="value">${safe(jc.customerContact)} ${jc.customerPhone ? '| ' + jc.customerPhone : ''}</span></div>
-          <div class="col"><span class="label">प्रकार:</span> <span class="badge ${f.printType === 'non-printed' ? 'badge-amber' : 'badge-blue'}">${f.printType === 'non-printed' ? '📄 बिना प्रिंट' : '🎨 प्रिंटेड'}</span></div>
+          <div class="col"><span class="label">Contact:</span> <span class="value">${safe(jc.customerContact)} ${jc.customerPhone ? '| ' + jc.customerPhone : ''}</span></div>
+          <div class="col"><span class="label">Type:</span> <span class="badge ${f.printType === 'non-printed' ? 'badge-amber' : 'badge-blue'}">${f.printType === 'non-printed' ? '📄 Unprinted' : '🎨 Printed'}</span></div>
         </div>
         <div class="row">
-          <div class="col"><span class="label">आर्डर दिनांक:</span> <span class="value mono">${fmtDate(jc.orderDate)}</span></div>
-          <div class="col"><span class="label">डिलीवरी:</span> <span class="value mono">${fmtDate(jc.deliveryDate)}</span></div>
+          <div class="col"><span class="label">Order date:</span> <span class="value mono">${fmtDate(jc.orderDate)}</span></div>
+          <div class="col"><span class="label">Delivery:</span> <span class="value mono">${fmtDate(jc.deliveryDate)}</span></div>
         </div>
 
-        <h3 class="section-title">📦 बॉक्स विवरण</h3>
+        <h3 class="section-title">📦 Box details</h3>
         <div class="row">
-          <div class="col"><span class="label">कंस्ट्रक्शन:</span> <span class="value">${f.ply.toUpperCase()} RSC, ${f.flute}-Flute</span></div>
-          <div class="col"><span class="label">कैलिपर:</span> <span class="value mono">${r.caliper} mm</span></div>
+          <div class="col"><span class="label">Construction:</span> <span class="value">${f.ply.toUpperCase()} RSC, ${f.flute}-Flute</span></div>
+          <div class="col"><span class="label">Caliper:</span> <span class="value mono">${r.caliper} mm</span></div>
         </div>
         ${dimensionRowsHTML(f, r)}
         <div class="row">
-          <div class="col"><span class="label">शीट साइज:</span> <span class="value mono">${fmtInt(r.sheet.length)} × ${fmtInt(r.sheet.width)} mm</span></div>
-          <div class="col"><span class="label">बॉक्स वजन:</span> <span class="value mono">${fmt(r.weight.boxTotal, 1)} gm</span></div>
+          <div class="col"><span class="label">Sheet size:</span> <span class="value mono">${fmtInt(r.sheet.length)} × ${fmtInt(r.sheet.width)} mm</span></div>
+          <div class="col"><span class="label">Box weight:</span> <span class="value mono">${fmt(r.weight.boxTotal, 1)} gm</span></div>
         </div>
 
-        <h3 class="section-title">📄 कागज विवरण</h3>
+        <h3 class="section-title">📄 Paper details</h3>
         <div class="smaller" style="line-height: 1.5">${layersHTML}</div>
 
-        <h3 class="section-title">📊 मात्रा एवं मूल्य</h3>
+        <h3 class="section-title">📊 Quantity and value</h3>
         <div class="row">
-          <div class="col"><span class="label">आर्डर मात्रा:</span> <span class="value bold">${f.quantity} बॉक्स</span></div>
-          <div class="col"><span class="label">बनाने हैं (+${f.productionWastePercent}% wastage):</span> <span class="value bold">${Math.ceil(f.quantity * (1 + f.productionWastePercent/100))} बॉक्स</span></div>
+          <div class="col"><span class="label">Order qty:</span> <span class="value bold">${f.quantity} boxes</span></div>
+          <div class="col"><span class="label">To make (+${f.productionWastePercent}% wastage):</span> <span class="value bold">${Math.ceil(f.quantity * (1 + f.productionWastePercent/100))} boxes</span></div>
         </div>
         <div class="row">
-          <div class="col"><span class="label">रेट:</span> <span class="value">${fmtMoney(r.cost.sellingPrice)}/बॉक्स</span></div>
-          <div class="col"><span class="label">कुल मूल्य:</span> <span class="value bold green">${fmtMoney(r.order.totalValue)}</span></div>
+          <div class="col"><span class="label">Rate:</span> <span class="value">${fmtMoney(r.cost.sellingPrice)}/box</span></div>
+          <div class="col"><span class="label">Total value:</span> <span class="value bold green">${fmtMoney(r.order.totalValue)}</span></div>
         </div>
 
-        <h3 class="section-title">✅ प्रोडक्शन स्टेज (पूरा होने पर ✓ करें)</h3>
+        <h3 class="section-title">✅ Production stages (tick when complete)</h3>
         <div class="stages-grid checklist">
-          <label><input type="checkbox"> 1. कागज जारी</label>
-          <label><input type="checkbox"> 2. कोरुगेशन</label>
-          <label><input type="checkbox"> 3. शीट कटिंग</label>
-          <label><input type="checkbox"> 4. शीट पेस्टिंग</label>
-          <label><input type="checkbox"> 5. स्लिटर स्कोरर</label>
-          <label><input type="checkbox"> 6. प्रिंटर स्लॉटर</label>
-          <label><input type="checkbox"> 7. स्टिचिंग</label>
-          <label><input type="checkbox"> 8. बंडलिंग</label>
-          <label><input type="checkbox"> 9. डिस्पैच</label>
+          <label><input type="checkbox"> 1. Paper issued</label>
+          <label><input type="checkbox"> 2. Corrugation</label>
+          <label><input type="checkbox"> 3. Sheet cutting</label>
+          <label><input type="checkbox"> 4. Sheet pasting</label>
+          <label><input type="checkbox"> 5. Slitter scorer</label>
+          <label><input type="checkbox"> 6. Printer slotter</label>
+          <label><input type="checkbox"> 7. Stitching</label>
+          <label><input type="checkbox"> 8. Bundling</label>
+          <label><input type="checkbox"> 9. Dispatch</label>
         </div>
 
         <div class="signature-row">
-          <div>सुपरवाइज़र: <span class="input-line lg"></span></div>
-          <div>दिनांक: <span class="input-line"></span></div>
+          <div>Supervisor: <span class="input-line lg"></span></div>
+          <div>Date: <span class="input-line"></span></div>
         </div>
       </div>
     `;
@@ -304,7 +304,7 @@ const JobCardGenerator = (function () {
         <td class="num">${r.reel.reelWidthMM} mm</td>
         <td class="num">${order.reelLengthM} m</td>
         <td class="num">${fmtInt(order.runningM)} m run</td>
-        <td class="num bold">${order.reelsToOrder} रील</td>
+        <td class="num bold">${order.reelsToOrder} reels</td>
         <td class="num">${fmt(order.totalOrderKg, 0)} kg</td>
       </tr>
     `).join('');
@@ -312,26 +312,26 @@ const JobCardGenerator = (function () {
     return `
       <div class="card">
         <div class="card-header">
-          <div class="card-title">📦 कागज जारी पर्ची (Paper Issue)</div>
-          <div class="card-job">कार्य: <span class="mono">${safe(jc.jobNumber)}</span></div>
+          <div class="card-title">📦 Paper issue slip</div>
+          <div class="card-job">Job: <span class="mono">${safe(jc.jobNumber)}</span></div>
         </div>
 
         <div class="info-box">
-          रील: <span class="bold mono">${r.reel.reelWidthMM} mm</span> चौड़ाई |
-          बड़ी शीट: <span class="bold mono">${fmtInt(plan.bigSheetLengthMM)} × ${r.reel.reelWidthMM} mm</span> |
+          Reel: <span class="bold mono">${r.reel.reelWidthMM} mm</span> width |
+          Big sheet: <span class="bold mono">${fmtInt(plan.bigSheetLengthMM)} × ${r.reel.reelWidthMM} mm</span> |
           <span class="bold">${plan.N_w}w × ${plan.N_l}l = ${plan.boxesPerBig} box/big sheet</span> |
-          कुल बड़ी शीट: <span class="bold mono">${plan.bigSheets}</span>
+          Total big sheets: <span class="bold mono">${plan.bigSheets}</span>
         </div>
 
         <table>
           <thead>
             <tr>
-              <th>लेयर</th>
+              <th>Layer</th>
               <th class="num">GSM/BF</th>
-              <th class="num">रील mm</th>
-              <th class="num">रील लंबाई</th>
+              <th class="num">Reel mm</th>
+              <th class="num">Reel length</th>
               <th class="num">Running m</th>
-              <th class="num">रीलें</th>
+              <th class="num">Reels</th>
               <th class="num">kg</th>
             </tr>
           </thead>
@@ -340,23 +340,23 @@ const JobCardGenerator = (function () {
 
         ${plan.P > 1 ? `
         <div class="warn-box">
-          ⚠️ <span class="bold">${f.ply.toUpperCase()}</span>: Corrugator को <span class="bold">${plan.P} × 2-ply passes</span>
-          चाहिए → <span class="bold">${plan.corrugatorBigSheets} 2-ply बड़ी शीट</span> + अलग से <span class="bold">${plan.topLinerSheets} टॉप लाइनर शीट</span>
+          ⚠️ <span class="bold">${f.ply.toUpperCase()}</span>: Corrugator needs <span class="bold">${plan.P} × 2-ply passes</span>
+          → <span class="bold">${plan.corrugatorBigSheets} 2-ply big sheets</span> + separately <span class="bold">${plan.topLinerSheets} top liner sheets</span>
         </div>
         ` : `
         <div class="info-box smaller">
-          3-ply: Corrugator → ${plan.corrugatorBigSheets} 2-ply बड़ी शीट | Pasting पर अलग से ${plan.topLinerSheets} टॉप लाइनर
+          3-ply: Corrugator → ${plan.corrugatorBigSheets} 2-ply big sheets | On pasting, separately ${plan.topLinerSheets} top liner
         </div>`}
 
         <div class="row" style="margin-top: 3mm">
-          <div class="col"><span class="label">कुल कागज वजन (order):</span> <span class="value bold mono">${fmt(r.order.paperWeightKg, 1)} kg</span></div>
-          <div class="col"><span class="label">कुल रील:</span> <span class="value bold">${r.reelOrders.reduce((s: number, o: any)=>s+o.reelsToOrder, 0)} रील</span></div>
+          <div class="col"><span class="label">Total paper weight (order):</span> <span class="value bold mono">${fmt(r.order.paperWeightKg, 1)} kg</span></div>
+          <div class="col"><span class="label">Total reels:</span> <span class="value bold">${r.reelOrders.reduce((s: number, o: any)=>s+o.reelsToOrder, 0)} reels</span></div>
         </div>
 
         <div class="signature-row">
-          <div>स्टोरकीपर: <span class="input-line"></span></div>
-          <div>प्राप्तकर्ता: <span class="input-line"></span></div>
-          <div>समय: <span class="input-line" style="min-width:20mm"></span></div>
+          <div>Storekeeper: <span class="input-line"></span></div>
+          <div>Receiver: <span class="input-line"></span></div>
+          <div>Time: <span class="input-line" style="min-width:20mm"></span></div>
         </div>
       </div>
     `;
@@ -386,41 +386,41 @@ const JobCardGenerator = (function () {
     return `
       <div class="card">
         <div class="card-header">
-          <div class="card-title">⚙️ कोरुगेटर — 2-PLY आउटपुट</div>
-          <div class="card-job">कार्य: <span class="mono">${safe(jc.jobNumber)}</span></div>
+          <div class="card-title">⚙️ Corrugator — 2-ply output</div>
+          <div class="card-job">Job: <span class="mono">${safe(jc.jobNumber)}</span></div>
         </div>
 
         <div class="info-box">
-          <span class="bold">${plan.P} × 2-ply pass</span> → कुल
-          <span class="bold mono">${plan.corrugatorBigSheets} बड़ी शीट</span> बनानी हैं |
+          <span class="bold">${plan.P} × 2-ply pass</span> → total
+          <span class="bold mono">${plan.corrugatorBigSheets} big sheets</span> to make |
           Cut-off: <span class="bold mono">${fmtInt(plan.bigSheetLengthMM)} mm</span> |
           Deckle: <span class="bold mono">${plan.bigSheetWidthMM} mm</span>
         </div>
 
-        <h3 class="section-title">रील लगाएं — प्रत्येक Pass</h3>
+        <h3 class="section-title">Load reels — each pass</h3>
         <table>
-          <thead><tr><th class="center">Pass</th><th>लाइनर स्टैंड</th><th>फ्लूट स्टैंड</th></tr></thead>
+          <thead><tr><th class="center">Pass</th><th>Liner stand</th><th>Flute stand</th></tr></thead>
           <tbody>${passRowsHTML}</tbody>
         </table>
 
-        <h3 class="section-title">मशीन सेटिंग</h3>
+        <h3 class="section-title">Machine settings</h3>
         <table>
-          <tr><td><span class="label">फ्लूट रोल:</span></td><td class="bold">${f.flute}-Flute</td>
+          <tr><td><span class="label">Flute roll:</span></td><td class="bold">${f.flute}-Flute</td>
               <td><span class="label">Cut-off length:</span></td><td class="bold mono">${fmtInt(plan.bigSheetLengthMM)} mm</td></tr>
-          <tr><td><span class="label">गोंद GSM:</span></td><td class="bold">${f.starchGSM} gm/m²</td>
-              <td><span class="label">स्टीम टेम्प:</span></td><td class="bold">170-180°C</td></tr>
+          <tr><td><span class="label">Glue GSM:</span></td><td class="bold">${f.starchGSM} gm/m²</td>
+              <td><span class="label">Steam temp:</span></td><td class="bold">170-180°C</td></tr>
         </table>
 
-        <h3 class="section-title">उत्पादन लक्ष्य</h3>
+        <h3 class="section-title">Production target</h3>
         <table>
-          <tr><td>प्रत्येक pass में 2-ply बड़ी शीट:</td><td class="num bold">${plan.bigSheets}</td></tr>
-          <tr><td>कुल 2-ply बड़ी शीट (${plan.P} pass × ${plan.bigSheets}):</td><td class="num bold">${plan.corrugatorBigSheets}</td></tr>
+          <tr><td>Each pass, 2-ply big sheets:</td><td class="num bold">${plan.bigSheets}</td></tr>
+          <tr><td>Total 2-ply big sheets (${plan.P} pass × ${plan.bigSheets}):</td><td class="num bold">${plan.corrugatorBigSheets}</td></tr>
         </table>
 
-        <h3 class="section-title">गुणवत्ता जांच</h3>
+        <h3 class="section-title">Quality check</h3>
         <div class="checklist">
-          <span class="check-inline"><input type="checkbox" style="display:inline-block;width:3mm;height:3mm;border:1.5px solid #475569;vertical-align:middle;margin-right:1mm"> कैलिपर ~ ${fmt(r.caliper - 0.4, 1)} mm</span>
-          <span class="check-inline"><input type="checkbox"> Flute peaks साफ</span>
+          <span class="check-inline"><input type="checkbox" style="display:inline-block;width:3mm;height:3mm;border:1.5px solid #475569;vertical-align:middle;margin-right:1mm"> Caliper ~ ${fmt(r.caliper - 0.4, 1)} mm</span>
+          <span class="check-inline"><input type="checkbox"> Flute peaks are clean</span>
           <span class="check-inline"><input type="checkbox"> Bond strength OK</span>
           <span class="check-inline"><input type="checkbox"> Sheet length ${fmtInt(plan.bigSheetLengthMM)} ±3mm</span>
         </div>
@@ -432,9 +432,9 @@ const JobCardGenerator = (function () {
         </div>
 
         <div class="signature-row">
-          <div>ऑपरेटर: <span class="input-line">${safe(jc.operators.corrugator, '_______________')}</span></div>
-          <div>OK: ☐हां ☐ना</div>
-          <div>शुरू: <span class="input-line" style="min-width:15mm"></span> अंत: <span class="input-line" style="min-width:15mm"></span></div>
+          <div>Operator: <span class="input-line">${safe(jc.operators.corrugator, '_______________')}</span></div>
+          <div>OK: ☐Yes ☐No</div>
+          <div>Start: <span class="input-line" style="min-width:15mm"></span> End: <span class="input-line" style="min-width:15mm"></span></div>
         </div>
       </div>
     `;
@@ -450,53 +450,53 @@ const JobCardGenerator = (function () {
     return `
       <div class="card">
         <div class="card-header">
-          <div class="card-title">✂️ शीट कटर (Cut-off Knife)</div>
-          <div class="card-job">कार्य: <span class="mono">${safe(jc.jobNumber)}</span></div>
+          <div class="card-title">✂️ Sheet cutter (cut-off knife)</div>
+          <div class="card-job">Job: <span class="mono">${safe(jc.jobNumber)}</span></div>
         </div>
 
         <div class="info-box">
-          Corrugator वेब → बड़ी शीट कट | Cut-off: <span class="bold mono">${fmtInt(plan.bigSheetLengthMM)} mm</span> |
-          Deckle (वेब चौड़ाई): <span class="bold mono">${plan.bigSheetWidthMM} mm</span>
+          Corrugator web → cut into big sheets | Cut-off: <span class="bold mono">${fmtInt(plan.bigSheetLengthMM)} mm</span> |
+          Deckle (web width): <span class="bold mono">${plan.bigSheetWidthMM} mm</span>
         </div>
 
-        <h3 class="section-title">उत्पादन लक्ष्य</h3>
+        <h3 class="section-title">Production target</h3>
         <table>
-          <tr><th>सामग्री</th><th class="num">शीट संख्या</th><th class="num">Cut length</th><th class="num">Deckle</th></tr>
+          <tr><th>Material</th><th class="num">Sheet count</th><th class="num">Cut length</th><th class="num">Deckle</th></tr>
           <tr>
-            <td>2-ply बड़ी शीट (corrugator से, ${plan.P} passes)</td>
+            <td>2-ply big sheets (from the corrugator, ${plan.P} passes)</td>
             <td class="num bold">${plan.corrugatorBigSheets}</td>
             <td class="num mono">${fmtInt(plan.bigSheetLengthMM)} mm</td>
             <td class="num mono">${plan.bigSheetWidthMM} mm</td>
           </tr>
           <tr>
-            <td>टॉप लाइनर बड़ी शीट (अलग रील, pasting के लिए)</td>
+            <td>Top liner big sheets (separate reel, for pasting)</td>
             <td class="num bold">${plan.topLinerSheets}</td>
             <td class="num mono">${fmtInt(plan.bigSheetLengthMM)} mm</td>
             <td class="num mono">${plan.bigSheetWidthMM} mm</td>
           </tr>
           <tr style="background:#f1f5f9">
-            <td><span class="bold">कुल शीट काटनी हैं</span></td>
+            <td><span class="bold">Total sheets to cut</span></td>
             <td class="num bold">${plan.corrugatorBigSheets + plan.topLinerSheets}</td>
             <td></td><td></td>
           </tr>
         </table>
 
-        <h3 class="section-title">गुणवत्ता जांच</h3>
+        <h3 class="section-title">Quality check</h3>
         <div class="checklist">
           <span class="check-inline"><input type="checkbox"> Length ${fmtInt(plan.bigSheetLengthMM)} ±3mm</span>
           <span class="check-inline"><input type="checkbox"> Square corners</span>
-          <span class="check-inline"><input type="checkbox"> कोई tear नहीं</span>
-          <span class="check-inline"><input type="checkbox"> 2-ply और liner अलग stack</span>
+          <span class="check-inline"><input type="checkbox"> No tears</span>
+          <span class="check-inline"><input type="checkbox"> 2-ply and liner in separate stacks</span>
         </div>
 
         <div class="row">
-          <div class="col"><span class="label">⚠️ Reject:</span> <span class="empty-box">${jc.materialLoss.sheetCutterRejectNos || ''}</span> शीट</div>
-          <div class="col"><span class="label">कारण:</span> <span class="input-line lg">${safe(jc.materialLoss.sheetCutterReason, '')}</span></div>
+          <div class="col"><span class="label">⚠️ Reject:</span> <span class="empty-box">${jc.materialLoss.sheetCutterRejectNos || ''}</span> sheets</div>
+          <div class="col"><span class="label">Reason:</span> <span class="input-line lg">${safe(jc.materialLoss.sheetCutterReason, '')}</span></div>
         </div>
 
         <div class="signature-row">
-          <div>ऑपरेटर: <span class="input-line">${safe(jc.operators.sheetCutter, '_______________')}</span></div>
-          <div>OK: ☐हां ☐ना</div>
+          <div>Operator: <span class="input-line">${safe(jc.operators.sheetCutter, '_______________')}</span></div>
+          <div>OK: ☐Yes ☐No</div>
         </div>
       </div>
     `;
@@ -511,59 +511,59 @@ const JobCardGenerator = (function () {
     const plan = r.productionPlan;
 
     const layerSequence = plan.P === 1
-      ? '1. 2-ply बड़ी शीट रखें (flute up)<br>2. स्टार्च गोंद लगाएं<br>3. टॉप लाइनर पेस्ट करें → <span class="bold">3-ply बोर्ड</span>'
+      ? '1. Place the 2-ply big sheet (flute up)<br>2. Apply starch glue<br>3. Paste the top liner → <span class="bold">3-ply board</span>'
       : plan.P === 2
-      ? '1. 2-ply (flute down) रखें<br>2. गोंद + 2-ply (flute up)<br>3. गोंद + टॉप लाइनर → <span class="bold">5-ply बोर्ड</span>'
-      : '1-3. तीन 2-ply शीट stack (गोंद प्रत्येक layer पर)<br>4. टॉप लाइनर → <span class="bold">7-ply बोर्ड</span>';
+      ? '1. Place 2-ply (flute down)<br>2. Glue + 2-ply (flute up)<br>3. Glue + top liner → <span class="bold">5-ply board</span>'
+      : '1–3. Stack three 2-ply sheets (glue on each layer)<br>4. Top liner → <span class="bold">7-ply board</span>';
 
     return `
       <div class="card">
         <div class="card-header">
-          <div class="card-title">🔗 शीट पेस्टिंग</div>
-          <div class="card-job">कार्य: <span class="mono">${safe(jc.jobNumber)}</span></div>
+          <div class="card-title">🔗 Sheet pasting</div>
+          <div class="card-job">Job: <span class="mono">${safe(jc.jobNumber)}</span></div>
         </div>
 
         <div class="info-box">
-          <span class="bold">${f.ply.toUpperCase()}</span> बोर्ड बनाना है |
-          इनपुट → आउटपुट: <span class="bold mono">${plan.corrugatorBigSheets} 2-ply</span> +
-          <span class="bold mono">${plan.topLinerSheets} टॉप लाइनर</span> →
-          <span class="bold mono">${plan.pastedBoards} पूरे बोर्ड</span>
+          <span class="bold">${f.ply.toUpperCase()}</span> board to make |
+          Input → output: <span class="bold mono">${plan.corrugatorBigSheets} 2-ply</span> +
+          <span class="bold mono">${plan.topLinerSheets} top liner</span> →
+          <span class="bold mono">${plan.pastedBoards} finished boards</span>
         </div>
 
-        <h3 class="section-title">परत क्रम (Layer Sequence)</h3>
+        <h3 class="section-title">Layer sequence</h3>
         <div class="smaller" style="background:#fef9c3;padding:2mm;border-radius:2mm">
           ${layerSequence}
         </div>
 
-        <h3 class="section-title">गोंद + Cure</h3>
+        <h3 class="section-title">Glue + cure</h3>
         <div class="row smaller">
-          <div class="col">गोंद: <span class="bold">स्टार्च ~${f.starchGSM} gm/m²</span></div>
-          <div class="col">कुल गोंद: <span class="bold mono">${fmt(r.weight.starch * plan.pastedBoards / 1000, 2)} kg</span></div>
+          <div class="col">Glue: <span class="bold">Starch ~${f.starchGSM} gm/m²</span></div>
+          <div class="col">Total glue: <span class="bold mono">${fmt(r.weight.starch * plan.pastedBoards / 1000, 2)} kg</span></div>
         </div>
 
         <div style="background:${cure.color === 'green' ? '#dcfce7' : cure.color === 'yellow' ? '#fef3c7' : '#f1f5f9'};padding:3mm;border-radius:2mm;border:1.5px solid ${cure.color === 'green' ? '#16a34a' : cure.color === 'yellow' ? '#ca8a04' : '#94a3b8'};margin-top:2mm">
           <div class="row">
-            <div class="col"><span class="label">पेस्ट किया गया:</span> <span class="mono">${jc.pastingTime ? new Date(jc.pastingTime).toLocaleString('en-IN') : '_____________'}</span></div>
-            <div class="col"><span class="label">Cure:</span> <span class="bold mono">${jc.cureDurationHours} hr</span> | तैयार: <span class="mono">${cure.readyAt || '_______________'}</span></div>
+            <div class="col"><span class="label">Pasted at:</span> <span class="mono">${jc.pastingTime ? new Date(jc.pastingTime).toLocaleString('en-IN') : '_____________'}</span></div>
+            <div class="col"><span class="label">Cure:</span> <span class="bold mono">${jc.cureDurationHours} hr</span> | Ready: <span class="mono">${cure.readyAt || '_______________'}</span></div>
           </div>
           <div class="bold ${cure.color === 'green' ? 'green' : 'amber'}">${cure.message}</div>
         </div>
-        <div class="warn-box smaller">⚠️ Cure पूरा हो तब ही Slitter पर भेजें!</div>
+        <div class="warn-box smaller">⚠️ Send to the slitter only after cure is complete!</div>
 
-        <h3 class="section-title">गुणवत्ता जांच</h3>
+        <h3 class="section-title">Quality check</h3>
         <div class="checklist">
-          <span class="check-inline"><input type="checkbox"> कोई bubble नहीं</span>
+          <span class="check-inline"><input type="checkbox"> No bubbles</span>
           <span class="check-inline"><input type="checkbox"> Edges aligned</span>
           <span class="check-inline"><input type="checkbox"> Uniform glue</span>
           <span class="check-inline"><input type="checkbox"> ${jc.cureDurationHours}hr cure OK</span>
         </div>
 
         <div class="row">
-          <div class="col"><span class="label">⚠️ Reject:</span> <span class="empty-box">${jc.materialLoss.pastingRejectNos || ''}</span> शीट</div>
-          <div class="col"><span class="label">कारण:</span> <span class="input-line lg">${safe(jc.materialLoss.pastingRejectReason, '')}</span></div>
+          <div class="col"><span class="label">⚠️ Reject:</span> <span class="empty-box">${jc.materialLoss.pastingRejectNos || ''}</span> sheets</div>
+          <div class="col"><span class="label">Reason:</span> <span class="input-line lg">${safe(jc.materialLoss.pastingRejectReason, '')}</span></div>
         </div>
         <div class="signature-row">
-          <div>ऑपरेटर: <span class="input-line">${safe(jc.operators.pasting, '_______________')}</span></div>
+          <div>Operator: <span class="input-line">${safe(jc.operators.pasting, '_______________')}</span></div>
         </div>
       </div>
     `;
@@ -588,7 +588,7 @@ const JobCardGenerator = (function () {
     // Scorer wheels per width-strip
     const creasesHTML = r.machineSetup.multiSheetCreases.map((c: any) => `
       <tr>
-        <td class="center bold">स्ट्रिप ${c.sheetNumber}</td>
+        <td class="center bold">Strip ${c.sheetNumber}</td>
         <td class="num">${fmtInt(c.sheetLeftEdge)}</td>
         <td class="num bold blue">${fmtInt(c.w1Machine)}</td>
         <td class="num bold blue">${fmtInt(c.w2Machine)}</td>
@@ -607,58 +607,58 @@ const JobCardGenerator = (function () {
     return `
       <div class="card">
         <div class="card-header">
-          <div class="card-title">✂️ Thin Blade Slitter Scorer — सेटअप</div>
-          <div class="card-job">कार्य: <span class="mono">${safe(jc.jobNumber)}</span></div>
+          <div class="card-title">✂️ Thin Blade Slitter Scorer — setup</div>
+          <div class="card-job">Job: <span class="mono">${safe(jc.jobNumber)}</span></div>
         </div>
 
         <div class="info-box">
-          इनपुट: <span class="bold mono">${plan.pastedBoards}</span> पेस्ट बोर्ड (${fmtInt(plan.bigSheetLengthMM)} × ${plan.bigSheetWidthMM} mm) →
-          आउटपुट: <span class="bold mono">${plan.blankCount}</span> blank
+          Input: <span class="bold mono">${plan.pastedBoards}</span> pasted boards (${fmtInt(plan.bigSheetLengthMM)} × ${plan.bigSheetWidthMM} mm) →
+          Output: <span class="bold mono">${plan.blankCount}</span> blank
           (<span class="bold">${plan.N_w}w × ${plan.N_l}l = ${plan.boxesPerBig} per board</span>)
         </div>
 
-        <h3 class="section-title">A) Width Slit ब्लेड (बायें किनारे से mm)</h3>
+        <h3 class="section-title">A) Width slit blades (mm from the left edge)</h3>
         <table>
           <thead><tr>${bladeHeadersHTML}</tr></thead>
           <tbody><tr>${bladesHTML}</tr></tbody>
         </table>
-        <div class="smaller" style="color:#64748b">B1 = left trim (${r.machineSetup.slitterBlades[0]}mm) | B${r.machineSetup.slitterBlades.length} = right edge | बीच = strip cuts</div>
+        <div class="smaller" style="color:#64748b">B1 = left trim (${r.machineSetup.slitterBlades[0]}mm) | B${r.machineSetup.slitterBlades.length} = right edge | centre = strip cuts</div>
 
-        <h3 class="section-title">B) Scorer व्हील (क्रीज़ — W1 और W2 per strip)</h3>
+        <h3 class="section-title">B) Scorer wheels (crease — W1 and W2 per strip)</h3>
         <div class="warn-box smaller">
           W1 = strip_left + <span class="bold">${fmtInt(r.machineSetup.creases.topCrease)}</span> mm |
           W2 = strip_left + <span class="bold">${fmtInt(r.machineSetup.creases.bottomCrease)}</span> mm
         </div>
         <table>
-          <thead><tr><th class="center">Strip #</th><th class="num">Strip बायां</th><th class="num">W1</th><th class="num">W2</th></tr></thead>
+          <thead><tr><th class="center">Strip #</th><th class="num">Strip left</th><th class="num">W1</th><th class="num">W2</th></tr></thead>
           <tbody>${creasesHTML}</tbody>
         </table>
-        <div class="smaller" style="color:#64748b">कुल scorer: ${r.machineSetup.multiSheetCreases.length * 2} wheels</div>
+        <div class="smaller" style="color:#64748b">Total scorers: ${r.machineSetup.multiSheetCreases.length * 2} wheels</div>
 
         ${plan.N_l > 1 ? `
-        <h3 class="section-title">C) Length Cross-cut — ${plan.N_l} box/sheet के लिए ✂️</h3>
+        <h3 class="section-title">C) Length Cross-cut — ${plan.N_l} box/sheet ✂️</h3>
         <div class="warn-box smaller">
-          <span class="bold">N_l = ${plan.N_l}</span> → बोर्ड को length में <span class="bold">${plan.N_l - 1} बार काटना है</span>
+          <span class="bold">N_l = ${plan.N_l}</span> → Cut the board along its length <span class="bold">${plan.N_l - 1} times</span>
           (blank ${fmtInt(r.sheet.length)}mm + 10mm trim = ${fmtInt(r.sheet.length + 10)}mm per box unit)
         </div>
         <table>
-          <thead><tr><th class="center">Cut #</th><th class="num">Position (बायें से)</th><th></th></tr></thead>
+          <thead><tr><th class="center">Cut #</th><th class="num">Position (from the left)</th><th></th></tr></thead>
           <tbody>${crossCutHTML}</tbody>
         </table>` : ''}
 
-        <h3 class="section-title">D) Blank लेआउट (Width direction)</h3>
+        <h3 class="section-title">D) Blank layout (Width direction)</h3>
         <table class="smaller">
           <tr>
-            <td class="center bold" style="background:#fef3c7">टॉप फ्लैप<br>${fmtInt(r.machineSetup.creases.topCrease)} mm</td>
-            <td class="center" style="background:#dbeafe">बॉडी<br>${fmtInt(r.machineSetup.creases.bottomCrease - r.machineSetup.creases.topCrease)} mm</td>
-            <td class="center bold" style="background:#fef3c7">बॉटम फ्लैप<br>${fmtInt(r.sheet.width - r.machineSetup.creases.bottomCrease - clearance)} mm</td>
+            <td class="center bold" style="background:#fef3c7">Top flap<br>${fmtInt(r.machineSetup.creases.topCrease)} mm</td>
+            <td class="center" style="background:#dbeafe">Body<br>${fmtInt(r.machineSetup.creases.bottomCrease - r.machineSetup.creases.topCrease)} mm</td>
+            <td class="center bold" style="background:#fef3c7">Bottom flap<br>${fmtInt(r.sheet.width - r.machineSetup.creases.bottomCrease - clearance)} mm</td>
             <td class="center smaller" style="background:#f1f5f9">Clear<br>${fmtInt(clearance)} mm</td>
           </tr>
         </table>
 
-        <h3 class="section-title">गुणवत्ता + बर्बादी</h3>
+        <h3 class="section-title">Quality and waste</h3>
         <div class="checklist smaller">
-          <span class="check-inline"><input type="checkbox"> Trim साफ</span>
+          <span class="check-inline"><input type="checkbox"> Trim is clean</span>
           <span class="check-inline"><input type="checkbox"> Blank width ${fmtInt(r.sheet.width)}±1mm</span>
           <span class="check-inline"><input type="checkbox"> Crease sharp</span>
           ${plan.N_l > 1 ? `<span class="check-inline"><input type="checkbox"> Cross-cut ${fmtInt(r.sheet.length)}±2mm</span>` : ''}
@@ -666,7 +666,7 @@ const JobCardGenerator = (function () {
         <div class="row">
           <div class="col"><span class="label">Trim waste:</span> <span class="empty-box">${jc.materialLoss.slitterTrimKg || ''}</span> kg</div>
           <div class="col"><span class="label">Reject:</span> <span class="empty-box">${jc.materialLoss.slitterRejectNos || ''}</span> blank</div>
-          <div class="col"><span class="label">ऑपरेटर:</span> <span class="input-line">${safe(jc.operators.slitterScorer, '________')}</span></div>
+          <div class="col"><span class="label">Operator:</span> <span class="input-line">${safe(jc.operators.slitterScorer, '________')}</span></div>
         </div>
       </div>
     `;
@@ -693,68 +693,68 @@ const JobCardGenerator = (function () {
     return `
       <div class="card">
         <div class="card-header">
-          <div class="card-title">🎨 प्रिंटर स्लॉटर — सेटअप</div>
-          <div class="card-job">कार्य: <span class="mono">${safe(jc.jobNumber)}</span></div>
+          <div class="card-title">🎨 Printer slotter — setup</div>
+          <div class="card-job">Job: <span class="mono">${safe(jc.jobNumber)}</span></div>
         </div>
 
         <div class="info-box">
           Blank: <span class="bold mono">${fmtInt(r.sheet.length)} × ${fmtInt(r.sheet.width)} mm</span> |
-          इनपुट: <span class="bold mono">${plan.blankCount}</span> blank → आउटपुट: <span class="bold mono">${plan.blankCount}</span> box
+          Input: <span class="bold mono">${plan.blankCount}</span> blank → Output: <span class="bold mono">${plan.blankCount}</span> box
         </div>
 
         ${f.printType === 'non-printed' ? `
-        <h3 class="section-title">A) प्रिंटिंग</h3>
+        <h3 class="section-title">A) Printing</h3>
         <div class="warn-box smaller">
-          ⛔ <span class="bold">कोई प्रिंटिंग नहीं</span> — Non-Printed बॉक्स है। सीधे स्लॉटिंग पर जाएं।
+          ⛔ <span class="bold">No printing</span> — This is a non-printed box. Go straight to slotting.
         </div>
         ` : `
-        <h3 class="section-title">A) प्रिंटिंग 🎨</h3>
+        <h3 class="section-title">A) Printing 🎨</h3>
         <div class="row smaller">
-          <div class="col">• रंग: <span class="input-line lg"></span></div>
-          <div class="col">• प्रिंट एरिया: सिर्फ बॉडी (फ्लैप पर नहीं)</div>
+          <div class="col">• Colour: <span class="input-line lg"></span></div>
+          <div class="col">• Print area: body only (not on the flaps)</div>
         </div>
         <div class="smaller">Body vertical zone: ${fmtInt(r.machineSetup.creases.topCrease)}-${fmtInt(r.machineSetup.creases.bottomCrease)} mm</div>
         `}
 
-        <h3 class="section-title">B) स्लॉट पोज़िशन (शीट के बायें किनारे से, mm में)</h3>
+        <h3 class="section-title">B) Slot position (mm from the left edge of the sheet)</h3>
         <table>
           <thead>
             <tr>
-              <th class="num center">स्लॉट 1</th>
-              <th class="num center">स्लॉट 2</th>
-              <th class="num center">स्लॉट 3</th>
-              <th class="num center">स्लॉट 4</th>
+              <th class="num center">Slot 1</th>
+              <th class="num center">Slot 2</th>
+              <th class="num center">Slot 3</th>
+              <th class="num center">Slot 4</th>
             </tr>
           </thead>
           <tbody><tr>${slotsHTML}</tr></tbody>
         </table>
         <div class="smaller" style="color:#64748b">
-          स्लॉट गहराई: ${fmtInt(r.machineSetup.creases.topCrease)} mm (टॉप) + ${fmtInt(r.machineSetup.creases.topCrease)} mm (बॉटम)
-          | ब्लेड चौड़ाई: 7 mm
+          Slot depth: ${fmtInt(r.machineSetup.creases.topCrease)} mm (top) + ${fmtInt(r.machineSetup.creases.topCrease)} mm (bottom)
+          | Blade width: 7 mm
         </div>
 
-        <h3 class="section-title">C) वर्टिकल क्रीज़</h3>
+        <h3 class="section-title">C) Vertical crease</h3>
         <div class="smaller">
-          स्लॉट के <span class="bold">same पोज़िशन</span> पर 4 वर्टिकल क्रीज़:
+          Place 4 vertical creases at the <span class="bold">same position</span> as the slots:
           <span class="bold mono blue">${r.machineSetup.slots.slots.map((s: any) => fmtInt(s)).join(', ')} mm</span>
         </div>
 
-        <h3 class="section-title">D) पैनल लेआउट</h3>
+        <h3 class="section-title">D) Panel layout</h3>
         <table class="smaller">
           <tr>${panelsHTML}</tr>
         </table>
 
-        <h3 class="section-title">गुणवत्ता + बर्बादी</h3>
+        <h3 class="section-title">Quality and waste</h3>
         <div class="checklist smaller">
-          <span class="check-inline"><input type="checkbox"> Print registration सही</span>
+          <span class="check-inline"><input type="checkbox"> Print registration is correct</span>
           <span class="check-inline"><input type="checkbox"> Slot clean cut</span>
           <span class="check-inline"><input type="checkbox"> Crease sharp</span>
-          <span class="check-inline"><input type="checkbox"> शीट straight</span>
+          <span class="check-inline"><input type="checkbox"> Sheet is straight</span>
         </div>
         <div class="row">
-          <div class="col"><span class="label">Print reject:</span> <span class="empty-box">${jc.materialLoss.printerRejectNos || ''}</span> नग</div>
-          <div class="col"><span class="label">Slot reject:</span> <span class="empty-box">${jc.materialLoss.slotterRejectNos || ''}</span> नग</div>
-          <div class="col"><span class="label">ऑपरेटर:</span> <span class="input-line">${safe(jc.operators.printerSlotter, '________')}</span></div>
+          <div class="col"><span class="label">Print reject:</span> <span class="empty-box">${jc.materialLoss.printerRejectNos || ''}</span> pcs</div>
+          <div class="col"><span class="label">Slot reject:</span> <span class="empty-box">${jc.materialLoss.slotterRejectNos || ''}</span> pcs</div>
+          <div class="col"><span class="label">Operator:</span> <span class="input-line">${safe(jc.operators.printerSlotter, '________')}</span></div>
         </div>
       </div>
     `;
@@ -772,46 +772,46 @@ const JobCardGenerator = (function () {
     return `
       <div class="card">
         <div class="card-header">
-          <div class="card-title">📎 स्टिचिंग / साइड सीम</div>
-          <div class="card-job">कार्य: <span class="mono">${safe(jc.jobNumber)}</span></div>
+          <div class="card-title">📎 Stitching / side seam</div>
+          <div class="card-job">Job: <span class="mono">${safe(jc.jobNumber)}</span></div>
         </div>
 
         <div class="info-box">
-          इनपुट: <span class="bold mono">${plan.blankCount}</span> blank →
-          आउटपुट: <span class="bold mono">${plan.blankCount}</span> बॉक्स
-          ${r.pinInfo ? `| <span class="bold">${r.pinInfo.pins} pin/box × ${plan.blankCount} = ${totalPins} pins कुल</span>` : ''}
+          Input: <span class="bold mono">${plan.blankCount}</span> blank →
+          Output: <span class="bold mono">${plan.blankCount}</span> boxes
+          ${r.pinInfo ? `| <span class="bold">${r.pinInfo.pins} pin/box × ${plan.blankCount} = ${totalPins} pins total</span>` : ''}
         </div>
 
         <div class="row">
-          <div class="col"><span class="label">तरीका:</span> <span class="value bold">${method === 'stitching' ? 'तार स्टिचिंग' : method === 'fevicol' ? 'Fevicol CWP' : 'दोनों (Fevicol + Stitching)'}</span></div>
-          ${method !== 'fevicol' && r.pinInfo ? `<div class="col"><span class="label">पिन:</span> <span class="value bold">${r.pinInfo.pins} nos (${r.pinInfo.headType === 'double' ? 'डबल हेड' : 'सिंगल हेड'}), ${r.pinInfo.spacing}mm gap</span></div>` : ''}
+          <div class="col"><span class="label">Method:</span> <span class="value bold">${method === 'stitching' ? 'Wire stitching' : method === 'fevicol' ? 'Fevicol CWP' : 'Both (Fevicol + stitching)'}</span></div>
+          ${method !== 'fevicol' && r.pinInfo ? `<div class="col"><span class="label">Pins:</span> <span class="value bold">${r.pinInfo.pins} nos (${r.pinInfo.headType === 'double' ? 'double head' : 'single head'}), ${r.pinInfo.spacing}mm gap</span></div>` : ''}
         </div>
 
-        <h3 class="section-title">प्रक्रिया</h3>
+        <h3 class="section-title">Process</h3>
         <div class="smaller">
-          1. Printer-Slotter blank लें<br>
-          2. वर्टिकल क्रीज़ पर मोड़ें (rectangle tube बनाएं)<br>
-          3. ग्लू फ्लैप (${r.glueFlap}mm) L1 पैनल पर overlap करें<br>
-          ${method === 'fevicol' || method === 'both' ? `4. Fevicol CWP bead लगाएं, 20-30 min press करें<br>` : ''}
-          ${method === 'stitching' || method === 'both' ? `${method === 'both' ? '5.' : '4.'} ${r.pinInfo ? r.pinInfo.pins : '—'} पिन (${r.pinInfo ? r.pinInfo.headType === 'double' ? 'डबल हेड' : 'सिंगल हेड' : ''}, ${r.pinInfo ? r.pinInfo.spacing : '—'}mm gap)<br>` : ''}
+          1. Take the printer-slotter blank<br>
+          2. Fold on the vertical crease (form a rectangular tube)<br>
+          3. Glue flap (${r.glueFlap}mm) L1 panel<br>
+          ${method === 'fevicol' || method === 'both' ? `4. Apply a Fevicol CWP bead and press for 20–30 min<br>` : ''}
+          ${method === 'stitching' || method === 'both' ? `${method === 'both' ? '5.' : '4.'} ${r.pinInfo ? r.pinInfo.pins : '—'} pins (${r.pinInfo ? r.pinInfo.headType === 'double' ? 'double head' : 'single head' : ''}, ${r.pinInfo ? r.pinInfo.spacing : '—'}mm gap)<br>` : ''}
         </div>
 
-        <h3 class="section-title">गुणवत्ता जांच</h3>
+        <h3 class="section-title">Quality check</h3>
         <div class="checklist smaller">
           ${method !== 'fevicol' ? `<span class="check-inline"><input type="checkbox"> Wire firm clinched</span>
-          <span class="check-inline"><input type="checkbox"> कोई sharp end protruding नहीं</span>` : ''}
+          <span class="check-inline"><input type="checkbox"> No sharp ends protruding</span>` : ''}
           <span class="check-inline"><input type="checkbox"> Seam straight</span>
-          <span class="check-inline"><input type="checkbox"> Box square खुले</span>
+          <span class="check-inline"><input type="checkbox"> Box opens square</span>
           <span class="check-inline"><input type="checkbox"> Flat-folded properly</span>
         </div>
 
         <div class="row">
-          <div class="col"><span class="label">⚠️ Reject:</span> <span class="empty-box">${jc.materialLoss.stitchingRejectNos || ''}</span> बॉक्स</div>
-          <div class="col"><span class="label">तैयार बॉक्स:</span> <span class="input-line"></span></div>
+          <div class="col"><span class="label">⚠️ Reject:</span> <span class="empty-box">${jc.materialLoss.stitchingRejectNos || ''}</span> boxes</div>
+          <div class="col"><span class="label">Finished boxes:</span> <span class="input-line"></span></div>
         </div>
 
         <div class="signature-row">
-          <div>ऑपरेटर: <span class="input-line">${safe(jc.operators.stitching, '_______________')}</span></div>
+          <div>Operator: <span class="input-line">${safe(jc.operators.stitching, '_______________')}</span></div>
         </div>
       </div>
     `;
@@ -828,51 +828,51 @@ const JobCardGenerator = (function () {
     return `
       <div class="card">
         <div class="card-header">
-          <div class="card-title">📦 बंडलिंग</div>
-          <div class="card-job">कार्य: <span class="mono">${safe(jc.jobNumber)}</span></div>
+          <div class="card-title">📦 Bundling</div>
+          <div class="card-job">Job: <span class="mono">${safe(jc.jobNumber)}</span></div>
         </div>
 
         <div class="info-box">
-          बने: <span class="bold mono">${plan.actualBoxes}</span> बॉक्स (${plan.bigSheets} big sheet × ${plan.boxesPerBig}) |
+          Made: <span class="bold mono">${plan.actualBoxes}</span> boxes (${plan.bigSheets} big sheet × ${plan.boxesPerBig}) |
           Deliver: <span class="bold mono">${plan.Q}</span> | Surplus: ${plan.surplus}
         </div>
 
         <div class="row">
-          <div class="col"><span class="label">Order मात्रा:</span> <span class="value bold">${plan.Q} बॉक्स</span></div>
-          <div class="col"><span class="label">बंडल साइज:</span> <span class="value bold">${jc.bundleSize} बॉक्स</span></div>
-          <div class="col"><span class="label">कुल बंडल:</span> <span class="value bold green">${totalBundles}</span></div>
+          <div class="col"><span class="label">Order qty:</span> <span class="value bold">${plan.Q} boxes</span></div>
+          <div class="col"><span class="label">Bundle size:</span> <span class="value bold">${jc.bundleSize} boxes</span></div>
+          <div class="col"><span class="label">Total bundles:</span> <span class="value bold green">${totalBundles}</span></div>
         </div>
 
-        <h3 class="section-title">प्रक्रिया</h3>
+        <h3 class="section-title">Process</h3>
         <div class="smaller">
-          • बॉक्स को flat-fold करें<br>
-          • ${jc.bundleSize} का stack बनाएं<br>
+          • Flat-fold the boxes<br>
+          • ${jc.bundleSize} per stack<br>
           • 2 PP straps (cross pattern)<br>
-          • हर बंडल पर label चिपकाएं
+          • Stick a label on every bundle
         </div>
 
-        <h3 class="section-title">बंडल लेबल (नमूना)</h3>
+        <h3 class="section-title">Bundle label (sample)</h3>
         <div style="border:2px solid #1e40af;padding:3mm;background:#eff6ff;display:inline-block;min-width:60mm">
-          <div class="bold">${safe(f.customerName, 'ग्राहक')}</div>
-          <div class="smaller mono">कार्य #${safe(jc.jobNumber)}</div>
-          <div class="smaller">बंडल <span class="empty-box smaller" style="min-width:8mm">__</span> / ${totalBundles}</div>
-          <div class="smaller">मात्रा: ${jc.bundleSize} बॉक्स</div>
+          <div class="bold">${safe(f.customerName, 'Customer')}</div>
+          <div class="smaller mono">Job #${safe(jc.jobNumber)}</div>
+          <div class="smaller">Bundle <span class="empty-box smaller" style="min-width:8mm">__</span> / ${totalBundles}</div>
+          <div class="smaller">Qty: ${jc.bundleSize} boxes</div>
           <div class="smaller">${f.ply} ${fmtInt(r.dimensions.inner.L)}×${fmtInt(r.dimensions.inner.W)}×${fmtInt(r.dimensions.inner.H)} mm</div>
         </div>
 
-        <h3 class="section-title">गुणवत्ता + बर्बादी</h3>
+        <h3 class="section-title">Quality and waste</h3>
         <div class="checklist smaller">
           <span class="check-inline"><input type="checkbox"> Strap tight</span>
-          <span class="check-inline"><input type="checkbox"> Label सही</span>
+          <span class="check-inline"><input type="checkbox"> Label is correct</span>
           <span class="check-inline"><input type="checkbox"> Count verified</span>
         </div>
         <div class="row">
           <div class="col"><span class="label">Final QC reject:</span> <span class="empty-box">${jc.materialLoss.bundlingRejectNos || ''}</span></div>
-          <div class="col"><span class="label">तैयार बंडल:</span> <span class="input-line"></span></div>
+          <div class="col"><span class="label">Finished bundles:</span> <span class="input-line"></span></div>
         </div>
 
         <div class="signature-row">
-          <div>ऑपरेटर: <span class="input-line">${safe(jc.operators.bundling, '_______________')}</span></div>
+          <div>Operator: <span class="input-line">${safe(jc.operators.bundling, '_______________')}</span></div>
         </div>
       </div>
     `;
@@ -887,51 +887,51 @@ const JobCardGenerator = (function () {
     return `
       <div class="card">
         <div class="card-header">
-          <div class="card-title">🚚 डिस्पैच</div>
-          <div class="card-job">कार्य: <span class="mono">${safe(jc.jobNumber)}</span></div>
+          <div class="card-title">🚚 Dispatch</div>
+          <div class="card-job">Job: <span class="mono">${safe(jc.jobNumber)}</span></div>
         </div>
 
         <div class="row">
-          <div class="col"><span class="label">ग्राहक:</span> <span class="value bold">${safe(f.customerName)}</span></div>
-          <div class="col"><span class="label">डिलीवरी:</span> <span class="value mono">${fmtDate(jc.deliveryDate)}</span></div>
+          <div class="col"><span class="label">Customer:</span> <span class="value bold">${safe(f.customerName)}</span></div>
+          <div class="col"><span class="label">Delivery:</span> <span class="value mono">${fmtDate(jc.deliveryDate)}</span></div>
         </div>
         <div class="row">
-          <div class="col"><span class="label">संपर्क:</span> <span class="value">${safe(jc.customerContact)} | ${safe(jc.customerPhone)}</span></div>
+          <div class="col"><span class="label">Contact:</span> <span class="value">${safe(jc.customerContact)} | ${safe(jc.customerPhone)}</span></div>
         </div>
         <div class="row">
-          <div class="col"><span class="label">पता:</span> <span class="value">${safe(jc.customerAddress)}</span></div>
+          <div class="col"><span class="label">Address:</span> <span class="value">${safe(jc.customerAddress)}</span></div>
         </div>
 
-        <h3 class="section-title">डिस्पैच विवरण</h3>
+        <h3 class="section-title">Dispatch details</h3>
         <table class="smaller">
-          <tr><td>वाहन नंबर:</td><td><span class="input-line lg"></span></td></tr>
-          <tr><td>ड्राइवर:</td><td><span class="input-line lg"></span></td></tr>
-          <tr><td>फोन:</td><td><span class="input-line lg"></span></td></tr>
-          <tr><td>निकलने का समय:</td><td><span class="input-line lg"></span></td></tr>
+          <tr><td>Vehicle no.:</td><td><span class="input-line lg"></span></td></tr>
+          <tr><td>Driver:</td><td><span class="input-line lg"></span></td></tr>
+          <tr><td>Phone:</td><td><span class="input-line lg"></span></td></tr>
+          <tr><td>Departure time:</td><td><span class="input-line lg"></span></td></tr>
         </table>
 
         <h3 class="section-title">Final Checklist</h3>
         <div class="checklist smaller">
-          <label><input type="checkbox"> ${f.quantity} बॉक्स spec के अनुसार</label>
+          <label><input type="checkbox"> ${f.quantity} boxes match the specification</label>
           <label><input type="checkbox"> Quality OK (sample check)</label>
-          <label><input type="checkbox"> ${totalBundles} बंडल सब labeled</label>
+          <label><input type="checkbox"> ${totalBundles} bundles, all labelled</label>
           <label><input type="checkbox"> Invoice attached</label>
           <label><input type="checkbox"> Customer copy of job card</label>
           <label><input type="checkbox"> Delivery challan signed</label>
         </div>
 
-        <h3 class="section-title">ग्राहक रसीद (Customer Receipt)</h3>
+        <h3 class="section-title">Customer receipt</h3>
         <div style="background:#f1f5f9;padding:3mm;border-radius:2mm">
           <div class="row smaller">
-            <div class="col">प्राप्त किया: <span class="input-line lg"></span></div>
+            <div class="col">Received by: <span class="input-line lg"></span></div>
           </div>
           <div class="row smaller">
-            <div class="col">मात्रा OK: ☐हां ☐ना</div>
-            <div class="col">Quality OK: ☐हां ☐ना</div>
+            <div class="col">Qty OK: ☐Yes ☐No</div>
+            <div class="col">Quality OK: ☐Yes ☐No</div>
           </div>
           <div class="row smaller">
-            <div class="col">हस्ताक्षर: <span class="input-line lg"></span></div>
-            <div class="col">दिनांक/समय: <span class="input-line"></span></div>
+            <div class="col">Signature: <span class="input-line lg"></span></div>
+            <div class="col">Date/time: <span class="input-line"></span></div>
           </div>
         </div>
       </div>
@@ -955,10 +955,10 @@ const JobCardGenerator = (function () {
     ].join('\n');
 
     return `<!DOCTYPE html>
-<html lang="hi">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>कार्य कार्ड - ${safe(data.form.jobCard.jobNumber)}</title>
+  <title>Job card - ${safe(data.form.jobCard.jobNumber)}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">

@@ -198,25 +198,25 @@ function moneyClass(n: number, base = 'text-2xl') {
 
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
       <button type="button" class="pp-card p-4 text-left border-l-4 border-red-400" @click="toggleDash('due')">
-        <div class="text-xs font-semibold text-slate-500 uppercase">Baqi lena hai</div>
+        <div class="text-xs font-semibold text-slate-500 uppercase">Receivable</div>
         <div class="font-extrabold text-red-600 mt-1 tabular-nums" :class="moneyClass(stats.outstanding, 'text-xl')">₹ {{ n2(stats.outstanding) }}</div>
-        <div class="text-[11px] text-slate-400 mt-0.5">{{ dueBills.length }} bill · tap se list</div>
+        <div class="text-[11px] text-slate-400 mt-0.5">{{ dueBills.length }} bills · tap to list</div>
       </button>
       <button type="button" class="pp-card p-4 text-left border-l-4 border-amber-500" @click="toggleDash('old')">
-        <div class="text-xs font-semibold text-slate-500 uppercase">90 din se purani</div>
+        <div class="text-xs font-semibold text-slate-500 uppercase">Older than 90 days</div>
         <div class="text-xl font-extrabold text-amber-700 mt-1">{{ oldBills.length }}</div>
-        <div class="text-[11px] text-slate-400 mt-0.5">Baqi wali bill · tap se list</div>
+        <div class="text-[11px] text-slate-400 mt-0.5">Open bills · tap to list</div>
       </button>
       <button type="button" class="pp-card p-4 text-left border-l-4 border-orange-400" @click="toggleDash('reels')">
-        <div class="text-xs font-semibold text-slate-500 uppercase">Reel {{ LOW_REEL_KG }} kg se kam</div>
+        <div class="text-xs font-semibold text-slate-500 uppercase">Reels under {{ LOW_REEL_KG }} kg</div>
         <div class="text-xl font-extrabold text-orange-700 mt-1">{{ lowReelList.length }}</div>
-        <div class="text-[11px] text-slate-400 mt-0.5">Tap se list</div>
+        <div class="text-[11px] text-slate-400 mt-0.5">Tap to list</div>
       </button>
     </div>
 
     <div v-if="dashFocus" class="pp-card p-4 mb-6">
       <h2 class="text-sm font-bold text-navy mb-2">
-        {{ dashFocus === 'due' ? 'Baqi bills' : dashFocus === 'old' ? '90 din se purani baqi' : 'Kam reel' }}
+        {{ dashFocus === 'due' ? 'Open bills' : dashFocus === 'old' ? 'Open for more than 90 days' : 'Low-stock reels' }}
       </h2>
       <div v-if="dashFocus !== 'reels'" class="divide-y text-sm">
         <RouterLink
@@ -231,9 +231,9 @@ function moneyClass(n: number, base = 'text-2xl') {
           </span>
           <span class="font-semibold text-rose-700 shrink-0">₹ {{ n2(billDue(b)) }}</span>
         </RouterLink>
-        <p v-if="!(dashFocus === 'due' ? dueBills : oldBills).length" class="text-sm text-slate-400 py-2">Koi bill nahi.</p>
+        <p v-if="!(dashFocus === 'due' ? dueBills : oldBills).length" class="text-sm text-slate-400 py-2">No bills.</p>
         <p v-else-if="(dashFocus === 'due' ? dueBills : oldBills).length > 12" class="text-xs text-slate-500 pt-2">
-          aur {{ (dashFocus === 'due' ? dueBills : oldBills).length - 12 }} · poori list Sales History me
+          and {{ (dashFocus === 'due' ? dueBills : oldBills).length - 12 }} more · full list is in Sales History
         </p>
       </div>
       <div v-else class="divide-y text-sm">
@@ -246,7 +246,7 @@ function moneyClass(n: number, base = 'text-2xl') {
           <span class="font-semibold">{{ reel.reel_no }} <span class="font-normal text-slate-500">{{ reel.deckle_size }} / {{ reel.gsm }} GSM</span></span>
           <span class="text-amber-800">{{ n2(reel.current_weight) }} KG</span>
         </RouterLink>
-        <p v-if="!lowReelList.length" class="text-sm text-slate-400 py-2">Koi kam reel nahi.</p>
+        <p v-if="!lowReelList.length" class="text-sm text-slate-400 py-2">No low-stock reels.</p>
       </div>
     </div>
 

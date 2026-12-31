@@ -313,7 +313,7 @@ function generateSaveName() {
 }
 
 function openSaveModal() {
-  if (!showResults.value) return alert('Pehle calculate karo!')
+  if (!showResults.value) return alert('Calculate first.')
   if (!form.customerName.trim() || !form.boxName.trim()) return alert('Party + Box Name required')
   recipeNameInput.value = generateSaveName()
   showSaveModal.value = true
@@ -333,7 +333,7 @@ async function confirmSaveRecipe() {
   if (existing) {
     const when = formatSavedDate(existing.created_at)
     const ok = confirm(
-      `"${trimmedName}" naam ki recipe pehle se hai (${when} par save hui).\n\nPhir bhi nayi recipe save karein?`,
+      `A recipe named "${trimmedName}" already exists (saved on ${when}).\n\nSave another copy anyway?`,
     )
     if (!ok) return
   }
@@ -400,7 +400,7 @@ async function deleteRecipe(rec: Recipe) {
 }
 
 function openJobCardModal() {
-  if (!results.value) return alert('Pehle calculate karo!')
+  if (!results.value) return alert('Calculate first.')
   if (!form.jobCard!.jobNumber) form.jobCard!.jobNumber = generateJobNumber()
   if (!form.jobCard!.orderDate) form.jobCard!.orderDate = new Date().toISOString().split('T')[0]
   if (!form.jobCard!.deliveryDate) {
@@ -442,8 +442,8 @@ function printFromRecipe(rec: Recipe) {
 function printResults() { window.print() }
 
 function exportCalculationExcel() {
-  if (!results.value) return alert('Pehle calculate karo!')
-  if (form.calcMode !== 'box') return alert('Excel formula sheet abhi Box (RSC) calculation ke liye hai.')
+  if (!results.value) return alert('Calculate first.')
+  if (form.calcMode !== 'box') return alert('The Excel formula sheet is available for box (RSC) calculations only.')
   try {
     const filename = downloadBoxCalcExcel(form, results.value, sheetSettingsStore.settings)
     alert(`Excel downloaded: ${filename}`)
@@ -1034,7 +1034,7 @@ onMounted(async () => {
       </button>
     <div class="pp-card p-6 space-y-6">
       <h2 class="text-lg font-bold text-navy">Settings & Data</h2>
-      <p class="text-sm text-slate-600">Full suite backup is in global Settings. Sheet formula / machine limits alag module me adjust karo.</p>
+      <p class="text-sm text-slate-600">The full backup is in Settings. Adjust sheet formulas and machine limits in Sheet Calculation Settings.</p>
       <RouterLink to="/box-sheet-settings" class="pp-btn pp-btn-primary inline-flex !py-2 text-sm no-underline">
         Sheet Calculation Settings →
       </RouterLink>
@@ -1070,8 +1070,8 @@ onMounted(async () => {
           <textarea v-model="recipeNameInput" rows="2" class="pp-input font-mono" />
           <button type="button" class="text-xs text-blue-600 underline mt-1" @click="recipeNameInput = generateSaveName()">Re-generate</button>
           <p v-if="duplicateRecipeMatch" class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded p-2 mt-2">
-            ⚠️ Is naam ki recipe pehle se hai ({{ formatSavedDate(duplicateRecipeMatch.created_at) }}).
-            Save karoge to duplicate ban jayegi.
+            A recipe with this name already exists ({{ formatSavedDate(duplicateRecipeMatch.created_at) }}).
+            Saving will create a duplicate.
           </p>
         </div>
         <div class="flex justify-end gap-2">

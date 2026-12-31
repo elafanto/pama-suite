@@ -154,7 +154,7 @@ const closestItems = computed(() => {
       <p class="text-[11px] font-mono uppercase tracking-[0.2em] text-teal-600 m-0">Feeler gauge · 0.05–1.00 mm</p>
       <h1 class="text-2xl font-bold text-navy mt-1">Combination Finder</h1>
       <p class="text-sm text-slate-500 mt-1">
-        Target thickness se continuous block ya minimum-skip blade combination nikaalo.
+        Find a continuous block or a minimum-skip blade combination for the target thickness.
       </p>
     </header>
 
@@ -183,7 +183,7 @@ const closestItems = computed(() => {
     </section>
 
     <section class="mt-4 space-y-3">
-      <div v-if="ticks === null" class="pp-card p-4 text-slate-400 text-sm">Target thickness daalo.</div>
+      <div v-if="ticks === null" class="pp-card p-4 text-slate-400 text-sm">Enter a target thickness.</div>
 
       <article v-else-if="outOfRange" class="pp-card p-4 border border-amber-300 bg-amber-50">
         <p class="font-semibold text-amber-800">Out of range</p>
@@ -274,7 +274,7 @@ const closestItems = computed(() => {
               </p>
             </article>
             <div v-if="!solution.exact.length" class="pp-card p-4 text-sm text-slate-500">
-              Exact combination nahi mili — Closest serial try karo.
+              No exact combination found — try Closest serial.
             </div>
           </template>
 

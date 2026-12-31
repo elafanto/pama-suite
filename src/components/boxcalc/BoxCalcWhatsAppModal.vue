@@ -33,7 +33,7 @@ function pickVendor(vendor: VendorPhone) {
 
 function sendWhatsApp() {
   const msg = message.value
-  if (!msg) return alert('Calculate karo pehle!')
+  if (!msg) return alert('Calculate first.')
   const encodedMsg = encodeURIComponent(msg)
   const normalized = normalizePhone(phone.value)
   if (normalized) {

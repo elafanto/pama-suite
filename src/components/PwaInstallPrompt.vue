@@ -47,19 +47,19 @@ async function install() {
   >
     <div class="max-w-lg mx-auto pp-card p-4 shadow-2xl border border-accent/30 flex flex-col sm:flex-row gap-3 items-start sm:items-center">
       <div class="flex-1">
-        <div class="font-bold text-navy text-sm">📱 Phone par install karein</div>
+        <div class="font-bold text-navy text-sm">📱 Install on your phone</div>
         <p v-if="!isIOS" class="text-xs text-slate-600 mt-1">
-          Pama Suite ko home screen par add karein — ek link, offline bhi chalega, auto-update.
+          Add Pama Suite to your home screen — one link, works offline, and updates automatically.
         </p>
         <p v-else class="text-xs text-slate-600 mt-1">
-          Safari → Share <strong>⎙</strong> → <strong>Add to Home Screen</strong> dabayein.
+          Safari → Share <strong>⎙</strong> → tap <strong>Add to Home Screen</strong>.
         </p>
       </div>
       <div class="flex gap-2 shrink-0 w-full sm:w-auto">
         <button v-if="!isIOS" class="pp-btn pp-btn-primary flex-1 sm:flex-none text-xs" @click="install">
           Install App
         </button>
-        <button class="pp-btn pp-btn-ghost text-xs" @click="dismiss">Baad mein</button>
+        <button class="pp-btn pp-btn-ghost text-xs" @click="dismiss">Later</button>
       </div>
     </div>
   </div>

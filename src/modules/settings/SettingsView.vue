@@ -188,7 +188,7 @@ async function confirmDelete() {
 }
 
 async function doExport() {
-  if (includeSensitiveBackup.value && !confirm('Backup file me Gemini/Supabase API keys include honge. Is file ko private rakhein. Continue?')) return
+  if (includeSensitiveBackup.value && !confirm('This backup will include Gemini and Supabase API keys. Keep the file private. Continue?')) return
   const data = await exportAll({ includeSensitiveSettings: includeSensitiveBackup.value })
   downloadBackup(data)
 }
@@ -263,7 +263,7 @@ async function doFullPull() {
     alert(auth.syncBlockReason)
     return
   }
-  if (!confirm('Cloud se SAARA data dubara download karein? Local changes overwrite ho sakte hain agar cloud naya hai.')) return
+  if (!confirm('Download all data from the cloud again? Local changes may be overwritten if the cloud copy is newer.')) return
   syncMsg.value = 'Pulling all records…'
   syncMsg.value = await runFullPullFromCloud()
   refreshSyncDiag()
@@ -276,7 +276,7 @@ async function doFullPush() {
     alert(auth.syncBlockReason)
     return
   }
-  if (!confirm('Is device ka SAARA local data cloud par upload karein? (Import ke baad zaroori)')) return
+  if (!confirm('Upload all local data from this device to the cloud? Required after an import.')) return
   syncMsg.value = 'Pushing all records…'
   syncMsg.value = await runFullPushToCloud()
   refreshSyncDiag()
@@ -293,9 +293,9 @@ async function saveSupabaseKeys() {
   const ok = await auth.applySupabaseKeys(supabaseUrlInput.value, supabaseAnonInput.value)
   if (ok) {
     supabaseKeyOk.value = true
-    supabaseKeyMsg.value = 'Supabase connected! Ab Login karein, phir Sync dabayein.'
+    supabaseKeyMsg.value = 'Supabase connected. Sign in, then tap Sync.'
   } else {
-    supabaseKeyMsg.value = auth.error || 'Save failed — URL aur anon key check karein'
+    supabaseKeyMsg.value = auth.error || 'Save failed — check the URL and anon key'
   }
   refreshSyncDiag()
 }
@@ -303,7 +303,7 @@ async function saveSupabaseKeys() {
 async function setupOrg() {
   syncMsg.value = 'Setting up organization…'
   const ok = await auth.ensureOrgSetup()
-  syncMsg.value = ok ? 'Organization ready — ab Sync kar sakte hain.' : (auth.orgSetupError || auth.error || 'Setup failed')
+  syncMsg.value = ok ? 'Organization ready — you can sync now.' : (auth.orgSetupError || auth.error || 'Setup failed')
   refreshSyncDiag()
 }
 
@@ -347,7 +347,7 @@ async function doGstAuditExport() {
       fy,
     })
     auditExportMsg.value = result.ok
-      ? `ZIP download ho gaya (${result.fileCount} files, party + month folders).`
+      ? `ZIP downloaded (${result.fileCount} files, party and month folders).`
       : (result.error || 'Export failed')
   } finally {
     auditExportBusy.value = false
@@ -369,7 +369,7 @@ async function saveMemberRole() {
   memberMsg.value = ''
   try {
     memberMsg.value = await auth.setMemberRole(memberEmail.value, memberRole.value)
-    if (!memberMsg.value.toLowerCase().includes('nahi') && !memberMsg.value.toLowerCase().includes('error')) memberEmail.value = ''
+    if (!/error|fail|not |cannot|invalid/i.test(memberMsg.value)) memberEmail.value = ''
   } finally {
     memberBusy.value = false
   }
@@ -386,24 +386,24 @@ async function saveMemberRole() {
     <section v-if="auth.role === 'owner'" class="pp-card p-5 mb-5">
       <h2 class="font-bold text-navy mb-1">Employee access</h2>
       <p class="text-xs text-slate-500 mb-3 leading-relaxed">
-        Aapka login owner rehta hai. Employee pehle Login par apne email se Sign up kare.
-        Phir yahan us email ko Clerk ya Accountant banao. Apna role nahi badlega.
-        Supabase SQL me migration <code>022_member_roles.sql</code> ek baar chalani hai, warna role save nahi hoga.
+        Your login stays Owner. Ask the employee to sign up on Login with their email.
+        Then assign that email as Clerk or Accountant here. Your own role will not change.
+        Run migration <code>022_member_roles.sql</code> once in Supabase SQL, or the role will not save.
       </p>
       <div class="flex flex-wrap gap-2 mb-3">
-        <button type="button" class="pp-btn !py-1 text-xs" :class="!auth.previewRole ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="auth.setPreview(null)">Is phone: Owner</button>
-        <button type="button" class="pp-btn !py-1 text-xs" :class="auth.previewRole === 'clerk' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="auth.setPreview('clerk')">Clerk jaisa dekho</button>
-        <button type="button" class="pp-btn !py-1 text-xs" :class="auth.previewRole === 'accountant' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="auth.setPreview('accountant')">Accountant jaisa dekho</button>
+        <button type="button" class="pp-btn !py-1 text-xs" :class="!auth.previewRole ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="auth.setPreview(null)">This phone: Owner</button>
+        <button type="button" class="pp-btn !py-1 text-xs" :class="auth.previewRole === 'clerk' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="auth.setPreview('clerk')">Preview as Clerk</button>
+        <button type="button" class="pp-btn !py-1 text-xs" :class="auth.previewRole === 'accountant' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="auth.setPreview('accountant')">Preview as Accountant</button>
       </div>
-      <p class="text-[11px] text-slate-500 mb-3">Preview sirf is phone ki screen hai. Wapas Owner dabate hi purana view. Data delete nahi hota.</p>
+      <p class="text-[11px] text-slate-500 mb-3">Preview applies only on this phone. Tap Owner to restore your view. Data is not deleted.</p>
       <div class="grid gap-2 sm:grid-cols-[1fr_9rem_auto]">
         <input v-model="memberEmail" class="pp-input" type="email" placeholder="employee@email.com" />
         <select v-model="memberRole" class="pp-input">
           <option value="clerk">Clerk — bill + purchase</option>
-          <option value="accountant">Accountant — khata + report</option>
+          <option value="accountant">Accountant — ledger + reports</option>
           <option value="owner">Owner</option>
         </select>
-        <button type="button" class="pp-btn pp-btn-primary" :disabled="memberBusy" @click="saveMemberRole">Role do</button>
+        <button type="button" class="pp-btn pp-btn-primary" :disabled="memberBusy" @click="saveMemberRole">Assign role</button>
       </div>
       <p v-if="memberMsg" class="text-sm mt-2 text-slate-700">{{ memberMsg }}</p>
       <ul v-if="auth.members.length" class="mt-3 text-sm text-slate-700 space-y-1">
@@ -453,10 +453,10 @@ async function saveMemberRole() {
       <h2 class="font-bold text-navy mb-3">💾 Backup &amp; Import</h2>
       <p class="text-sm text-slate-500 mb-4">Export full suite JSON (including deleted records for restore) or import from PamaTools <code>pama_tools_live.json</code> / unified backup.</p>
       <p class="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 mb-2">
-        ✍️ Firm signatures <strong>hamesha backup me included</strong> hain (<code>firmSignatures</code> + archive), API keys checkbox se independent.
+        ✍️ Firm signatures are <strong>always included in the backup</strong> (<code>firmSignatures</code> + archive), independent of the API keys checkbox.
       </p>
       <p class="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 mb-4">
-        💰 Payroll (<code>staff</code>, <code>staff_advances</code>, <code>payroll_runs</code> + attendance) <strong>hamesha JSON backup me</strong> — top-level arrays + <code>settings.payrollBackup</code> duplicate.
+        💰 Payroll (<code>staff</code>, <code>staff_advances</code>, <code>payroll_runs</code> + attendance) is <strong>always in the JSON backup</strong> — top-level arrays plus a <code>settings.payrollBackup</code> copy.
       </p>
       <label class="flex items-start gap-2 text-sm text-slate-600 mb-3">
         <input v-model="includeSensitiveBackup" type="checkbox" class="mt-1" />
@@ -480,8 +480,8 @@ async function saveMemberRole() {
         · Update no: <strong class="font-mono">{{ appBuildSha }}</strong>
       </p>
       <p class="text-xs text-slate-500 mb-4 leading-relaxed">
-        PWA = ek link se phone par install, full-screen app jaisa, offline shell, auto-update jab Vercel par deploy ho.
-        <strong>HTTPS</strong> par host hona chahiye (localhost ya Vercel).
+        A PWA installs from one link, opens full screen like an app, keeps an offline shell, and updates when Vercel deploys.
+        The host must use <strong>HTTPS</strong> (localhost or Vercel).
       </p>
       <div class="flex flex-wrap gap-2">
         <button
@@ -508,7 +508,7 @@ async function saveMemberRole() {
         </button>
       </div>
       <ul class="text-xs text-slate-500 mt-4 space-y-1 list-disc pl-4">
-        <li><strong>Android:</strong> Chrome → Install app / neeche banner</li>
+        <li><strong>Android:</strong> Chrome → Install app, or the banner below</li>
         <li><strong>iPhone:</strong> Safari → Share ⎙ → Add to Home Screen</li>
         <li><strong>Desktop:</strong> Chrome address bar → Install icon</li>
       </ul>
@@ -520,33 +520,33 @@ async function saveMemberRole() {
       <p class="text-sm text-slate-500 mb-3">
         <span v-if="auth.canSync">Logged in as {{ auth.user?.email }} — sync pushes local changes to cloud.</span>
         <span v-else-if="auth.isConfigured && auth.isLoggedIn && !auth.orgId">
-          Signed in as {{ auth.user?.email }} — organization setup ho raha hai. Thodi der wait karein.
+          Signed in as {{ auth.user?.email }} — organization setup is in progress. Please wait.
         </span>
         <span v-else-if="auth.isConfigured">
-          Supabase connected. Cloud sync ke liye <RouterLink to="/login" class="text-accent font-semibold">Sign in</RouterLink> karein.
+          Supabase connected. <RouterLink to="/login" class="text-accent font-semibold">Sign in</RouterLink> to use cloud sync.
         </span>
         <span v-else>
-          Pehle neeche Supabase keys save karein (Vercel par bhi kaam karta hai — redeploy ki zaroorat nahi).
+          Save the Supabase keys below first (this also works on Vercel — no redeploy needed).
         </span>
       </p>
       <p class="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 mb-2">
-        ✍️ Firm signatures <strong>online bhi backup</strong> hote hain — Sync Now par Supabase <code>org_settings</code> me save (migration <code>010</code>).
+        ✍️ Firm signatures are <strong>backed up online</strong> — Sync Now saves them in Supabase <code>org_settings</code> (migration <code>010</code>).
       </p>
       <p class="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 mb-3">
-        💰 Payroll staff + attendance + salary <strong>cloud sync</strong> — tables <code>staff</code>, <code>staff_advances</code>, <code>payroll_runs</code> (migration <code>011</code>) + extra snapshot <code>org_settings.payroll_backup</code> (migration <code>012</code>). Har save / Sync Now par backup.
+        💰 Payroll staff, attendance, and salary <strong>cloud sync</strong> — tables <code>staff</code>, <code>staff_advances</code>, <code>payroll_runs</code> (migration <code>011</code>) plus snapshot <code>org_settings.payroll_backup</code> (migration <code>012</code>). Backed up on every save and on Sync Now.
       </p>
       <p class="text-xs text-sky-900 bg-sky-50 border border-sky-200 rounded-lg px-3 py-2 mb-3">
-        🔄 <strong>Auto sync (sab modules):</strong> save ke ~3 second baad cloud push;
-        har 30 second pe background sync; dusre device se change ~1.5s me pull.
-        Manual <strong>Sync Now</strong> abhi bhi turant chalega.
+        🔄 <strong>Auto sync (all modules):</strong> cloud push about 3 seconds after a save;
+        background sync every 30 seconds; changes from another device pull in about 1.5 seconds.
+        Manual <strong>Sync Now</strong> still runs immediately.
       </p>
 
       <div v-if="!auth.isConfigured || !auth.canSync" class="mb-4 p-4 rounded-lg border border-slate-200 bg-slate-50 space-y-3">
         <p class="text-xs text-slate-600">
-          Supabase Dashboard → <strong>Settings → API</strong> se copy karein:
+          Copy these from Supabase Dashboard → <strong>Settings → API</strong>:
         </p>
         <p class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded p-2 leading-relaxed">
-          Mobile PWA me ye keys aur login session isi installed app ke storage me save hote hain. Agar app reinstall, browser data clear, ya nayi PWA install hui hai to keys dobara paste karke login karein.
+          On the mobile PWA, these keys and the login session stay in this installed app. If you reinstall the app, clear browser data, or install a new PWA, paste the keys again and sign in.
         </p>
         <div>
           <label class="pp-label">Project URL</label>
@@ -593,8 +593,8 @@ async function saveMemberRole() {
           <div v-if="syncDiag.lastSyncWarning" class="sm:col-span-2 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-amber-900">
             <span class="font-semibold">Warning:</span> {{ syncDiag.lastSyncWarning }}
             <p v-if="isOptionalMigrationWarning(syncDiag.lastSyncWarning)" class="mt-1 text-xs leading-relaxed">
-              Yeh sirf optional table hai — <strong>billing / invoices sync block nahi hota</strong>.
-              Supabase → SQL Editor me <code>supabase/migrations/{{ migrationHintFromWarning(syncDiag.lastSyncWarning) }}</code> run karein, phir Sync / Full Push.
+              This is an optional table only — <strong>billing and invoice sync are not blocked</strong>.
+              Run <code>supabase/migrations/{{ migrationHintFromWarning(syncDiag.lastSyncWarning) }}</code> in the Supabase SQL Editor, then Sync or Full Push.
             </p>
           </div>
           <div v-if="syncDiag.lastSyncError" class="sm:col-span-2 rounded border border-red-200 bg-white px-2 py-1 text-red-700">
@@ -602,18 +602,18 @@ async function saveMemberRole() {
           </div>
         </div>
         <p class="mt-2 text-xs text-slate-500">
-          Billing me purana data missing? PC (jahan bills dikhte hain) par <strong>Full Push</strong>, phir phone par <strong>Full Pull</strong>.
-          Update button app shell refresh karta hai; login/local data clear nahi hota.
+          Older billing data missing? On the PC (where the bills are visible) use <strong>Full Push</strong>, then on the phone use <strong>Full Pull</strong>.
+          Update refreshes the app shell only. It does not clear login or local data.
         </p>
       </div>
       <p class="text-xs text-slate-500 mt-3 leading-relaxed">
-        Data kam dikhe? Pehle PC par <strong>Full Push</strong>, phir phone par <strong>Full Pull</strong>.
-        Purana PamaTools data: <strong>Import JSON</strong> → OK (Replace) → phir <strong>Full Push</strong>.
+        Seeing less data than expected? Use <strong>Full Push</strong> on the PC first, then <strong>Full Pull</strong> on the phone.
+        Older PamaTools data: <strong>Import JSON</strong> → OK (Replace) → then <strong>Full Push</strong>.
       </p>
       <p v-if="syncMsg" class="text-sm mt-2 text-slate-600">{{ syncMsg }}</p>
       <div class="mt-4 rounded-lg border border-rose-300 bg-rose-50 p-3 space-y-2">
-        <h3 class="text-sm font-bold text-rose-800">Khatarnaak</h3>
-        <p class="text-xs text-rose-900 leading-relaxed">Full Push cloud pe local chap deta hai. Conflict ho to mat dabana — dono copy mit sakti hai.</p>
+        <h3 class="text-sm font-bold text-rose-800">Danger</h3>
+        <p class="text-xs text-rose-900 leading-relaxed">Full Push overwrites the cloud with this device’s data. Do not use it during a conflict — both copies can be lost.</p>
         <button
           type="button"
           class="pp-btn !bg-rose-700 !text-white hover:!bg-rose-800"
@@ -627,7 +627,7 @@ async function saveMemberRole() {
     <section class="pp-card p-5 mb-5">
       <h2 class="font-bold text-navy mb-2">📎 Bill Documents (Purchases &amp; Vouchers)</h2>
       <p class="text-sm text-slate-500 mb-3">
-        Upload par auto-compress, rename, Supabase cloud sync. <code>original_name</code> audit trail me save hota hai.
+        Uploads are compressed, renamed, and synced to Supabase. <code>original_name</code> is kept in the audit trail.
       </p>
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
         <div class="bg-slate-50 rounded-lg p-3 text-center">
@@ -648,7 +648,7 @@ async function saveMemberRole() {
         </div>
       </div>
       <p v-if="docStats.shouldWarnMobile" class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded p-2 mb-3">
-        Phone par document cache 80 MB+ ho gaya. Purane bills ka GST ZIP export karke space manage karein.
+        Document cache on this phone is over 80 MB. Export a GST ZIP of older bills to free space.
       </p>
       <div class="flex flex-wrap items-end gap-2">
         <div>
@@ -662,7 +662,7 @@ async function saveMemberRole() {
         </button>
         <button type="button" class="pp-btn pp-btn-ghost" @click="refreshDocStats">Refresh</button>
       </div>
-      <p v-if="auditExportMsg" class="text-sm mt-2" :class="auditExportMsg.includes('ho gaya') ? 'text-green-700' : 'text-slate-600'">{{ auditExportMsg }}</p>
+      <p v-if="auditExportMsg" class="text-sm mt-2" :class="auditExportMsg.includes('downloaded') ? 'text-green-700' : 'text-slate-600'">{{ auditExportMsg }}</p>
       <p class="text-xs text-slate-400 mt-2">ZIP layout: Purchases/Vouchers → Party → YYYY-MM → renamed file + manifest.csv (original filename included).</p>
     </section>
 
@@ -698,7 +698,7 @@ async function saveMemberRole() {
           <p class="text-xs text-slate-500 mt-1">Preview: <span class="font-semibold text-navy">{{ billNoPreview || '—' }}</span></p>
           <p v-if="selectedBillFormatHint" class="text-xs text-slate-400 mt-1">{{ selectedBillFormatHint }}</p>
           <p v-if="form.bill_no_format === 'fy_slash_4'" class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded p-2 mt-2">
-            Har April (naye financial year) se <strong>Next Bill No.</strong> ko 1 set karein.
+            Each April (new financial year), set <strong>Next Bill No.</strong> back to 1.
           </p>
         </div>
         <div><label class="pp-label">Firm Name *</label><input v-model="form.name" class="pp-input" /></div>

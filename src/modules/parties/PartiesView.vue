@@ -165,7 +165,7 @@ async function save() {
   const daysRaw = form.payment_days as number | string | null | undefined
   const days = daysRaw === '' || daysRaw == null ? null : Number(daysRaw)
   if (days != null && (!Number.isFinite(days) || days < 0)) {
-    return alert('Payment days 0 ya positive number hona chahiye')
+    return alert('Payment days must be zero or a positive number.')
   }
   const moneyOrNull = (value: number | string | null | undefined) => {
     if (value === '' || value == null) return 0
@@ -229,14 +229,14 @@ async function refreshMergePreview() {
 async function confirmMerge() {
   if (!mergeWinnerId.value || !mergeLoserId.value) return
   const preview = mergePreview.value
-  if (!preview) return alert('Pehle dono parties select karo')
+  if (!preview) return alert('Select both parties first.')
   if (preview.conflicts.includes('gst') && !mergeFieldPicks.gst) {
-    return alert('GST conflict — Keep ya Merge party ka GST choose karo')
+    return alert('GST conflict. Choose the GSTIN from the party to keep or the party to merge.')
   }
   const ok = confirm(
     `Merge “${preview.loser.name}” → “${preview.winner.name}”?\n\n`
-    + `${preview.invoices} invoices, ${preview.purchases} purchases, ${preview.jobs} jobs rewrite honge.\n`
-    + `“${preview.loser.name}” Recycle Bin me chali jayegi.`,
+    + `${preview.invoices} invoices, ${preview.purchases} purchases, ${preview.jobs} jobs will be updated.\n`
+    + `“${preview.loser.name}” will be moved to the Recycle Bin.`,
   )
   if (!ok) return
   mergeBusy.value = true
@@ -309,7 +309,7 @@ onMounted(async () => {
     </div>
 
     <p v-if="filtered.some(partyMissingDueDays)" class="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-      {{ filtered.filter(partyMissingDueDays).length }} parties par due days nahi. Unke bill terms mein 7 days lagega. Party edit karke sahi din likho.
+      {{ filtered.filter(partyMissingDueDays).length }} parties have no due days. Their bill terms will use 7 days. Edit the party and enter the correct number of days.
     </p>
 
     <div v-if="filtered.length === 0" class="pp-card p-10 text-center text-slate-400">
@@ -327,16 +327,16 @@ onMounted(async () => {
           <div class="min-w-0 flex-1">
             <div class="truncate font-bold text-navy">{{ p.name }}</div>
             <div class="truncate text-[11px]" :class="!p.is_consumer && !formatGstin(p.gst) ? 'text-rose-700 font-semibold' : 'text-slate-500'">
-              {{ p.is_consumer ? 'Consumer' : (formatGstin(p.gst) || 'GSTIN khali') }}
+              {{ p.is_consumer ? 'Consumer' : (formatGstin(p.gst) || 'GSTIN missing') }}
               <span v-if="p.state"> · {{ p.state }}</span>
-              <span v-if="partyMissingDueDays(p)" class="text-rose-700 font-semibold"> · Due days nahi</span>
+              <span v-if="partyMissingDueDays(p)" class="text-rose-700 font-semibold"> · No due days</span>
             </div>
           </div>
           <div class="shrink-0 text-right text-xs font-semibold" :class="partyOutstanding(p) > 0.01 ? 'text-rose-700' : 'text-emerald-700'">
             {{ partyOutstanding(p) > 0.01 ? `₹${n2(partyOutstanding(p))}` : '—' }}
           </div>
           <RouterLink class="pp-btn pp-btn-primary !py-1 !px-2 !text-xs shrink-0" :to="{ path: '/billing', query: { tab: 'history', party: p.name } }" @click.stop>Bills</RouterLink>
-          <RouterLink class="pp-btn pp-btn-ghost !py-1 !px-2 !text-xs shrink-0" :to="{ path: '/accounting', query: { tab: 'partyLedger', partyId: p.id } }" @click.stop>Khata</RouterLink>
+          <RouterLink class="pp-btn pp-btn-ghost !py-1 !px-2 !text-xs shrink-0" :to="{ path: '/accounting', query: { tab: 'partyLedger', partyId: p.id } }" @click.stop>Ledger</RouterLink>
           <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 !text-xs lg:hidden shrink-0" @click="partyMenuId = partyMenuId === p.id ? null : p.id">⋯</button>
         </div>
         <div class="hist-fold" :class="{ open: partyMenuId === p.id }">
@@ -365,7 +365,7 @@ onMounted(async () => {
             placeholder="M/s ABC Traders"
             @input="onUpperInput('name', $event)"
           />
-          <p class="text-[11px] text-slate-500 mt-1">Firm pe M/S lagta hai. Individual pe naam plain rehta hai.</p>
+          <p class="text-[11px] text-slate-500 mt-1">Firm names use the M/S prefix. Individual names stay plain.</p>
         </div>
         <div>
           <label class="pp-label">Customer type</label>
@@ -430,19 +430,19 @@ onMounted(async () => {
             <span class="text-sm text-slate-600">days from invoice date</span>
           </div>
           <p class="text-xs text-slate-500 mt-1">
-            Bill terms mein yahi number aayega. Khali chhodo to bill par 7 days lagega, aur alert aayega.
+            This number is used on bill terms. If left blank, bills use 7 days and an alert is shown.
           </p>
         </div>
         <div class="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2">
-          <div class="pp-label">Opening balance — sirf ek baar</div>
-          <p class="text-xs text-slate-500">Purana baaki jo is app ke bill se pehle ka hai. Baad ke payment isko cover karenge. Saved bills change nahi honge.</p>
+          <div class="pp-label">Opening balance — enter once</div>
+          <p class="text-xs text-slate-500">Balance from before bills in this app. Later payments will cover it. Saved bills will not change.</p>
           <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
             <div>
-              <label class="pp-label">Customer hamein de</label>
+              <label class="pp-label">Customer owes us</label>
               <input v-model.number="form.opening_receivable" type="number" min="0" class="pp-input" placeholder="0" />
             </div>
             <div>
-              <label class="pp-label">Hum vendor ko den</label>
+              <label class="pp-label">We owe the vendor</label>
               <input v-model.number="form.opening_payable" type="number" min="0" class="pp-input" placeholder="0" />
             </div>
             <div>
@@ -541,7 +541,7 @@ onMounted(async () => {
     >
       <div class="space-y-4">
         <p class="text-sm text-slate-600">
-          Merge-away party ki saari bills / jobs Keep party pe shift hongi. Merge-away soft-delete (Recycle Bin) me jayegi.
+          All bills and jobs on the party being merged will move to the party you keep. The merged party is moved to the Recycle Bin.
         </p>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>

@@ -83,14 +83,14 @@ function fieldConflicts(winner: Party, loser: Party): PartyMergeField[] {
 }
 
 export async function previewPartyMerge(winnerId: string, loserId: string): Promise<PartyMergePreview> {
-  if (!winnerId || !loserId) throw new Error('Dono parties select karo')
-  if (winnerId === loserId) throw new Error('Same party merge nahi ho sakti')
+  if (!winnerId || !loserId) throw new Error('Select both parties')
+  if (winnerId === loserId) throw new Error('The same party cannot be merged with itself')
 
   const winner = await db.parties.get(winnerId)
   const loser = await db.parties.get(loserId)
-  if (!winner || winner.is_deleted) throw new Error('Keep party nahi mili')
-  if (!loser || loser.is_deleted) throw new Error('Merge party nahi mili')
-  if (winner.firm_id !== loser.firm_id) throw new Error('Sirf same firm ki parties merge ho sakti hain')
+  if (!winner || winner.is_deleted) throw new Error('Keep party was not found')
+  if (!loser || loser.is_deleted) throw new Error('Merge party was not found')
+  if (winner.firm_id !== loser.firm_id) throw new Error('Only parties in the same firm can be merged')
 
   const firmId = winner.firm_id
   const loserName = normalizePartyName(loser.name)
@@ -139,7 +139,7 @@ export async function mergeParties(
     && fieldPicks?.gst !== winner.id
     && fieldPicks?.gst !== loser.id
   ) {
-    throw new Error('GST conflict — pehle Keep / Merge party ka GST choose karo')
+    throw new Error('GST conflict — choose the GSTIN from the Keep or Merge party first')
   }
   void gstL
 

@@ -528,9 +528,9 @@ onMounted(async () => {
       <div class="lg:col-span-2 space-y-4 order-2 lg:order-1">
         <div class="pp-card p-4 sm:p-6 space-y-4">
           <div class="flex items-center justify-between gap-2 border-b pb-2">
-            <h2 class="font-semibold text-slate-800">Kis account se</h2>
+            <h2 class="font-semibold text-slate-800">Debit account</h2>
             <button type="button" class="text-xs font-semibold text-accent underline" @click="showAccounts = !showAccounts">
-              {{ showAccounts ? 'Numbers band' : 'Account numbers' }}
+              {{ showAccounts ? 'Hide numbers' : 'Account numbers' }}
             </button>
           </div>
 
@@ -563,7 +563,7 @@ onMounted(async () => {
               <input type="date" v-model="txnDate" class="pp-input" />
             </div>
             <div>
-              <label class="pp-label">Kaam</label>
+              <label class="pp-label">Purpose</label>
               <input v-model="purpose" class="pp-input text-sm" placeholder="Purpose" />
             </div>
           </div>
@@ -571,7 +571,7 @@ onMounted(async () => {
 
         <div class="pp-card p-4 sm:p-6 space-y-4">
           <div class="flex items-center justify-between border-b pb-2">
-            <h2 class="font-semibold text-slate-800">Kisko bhejna hai</h2>
+            <h2 class="font-semibold text-slate-800">Payee</h2>
             <button type="button" @click="addBene()" class="pp-btn pp-btn-ghost text-xs px-3 py-1">+ Party</button>
           </div>
 
@@ -582,25 +582,25 @@ onMounted(async () => {
               class="border rounded-xl p-4 bg-slate-50/50 hover:border-slate-300 transition-all"
             >
               <div class="flex items-center justify-between gap-2 flex-wrap mb-3 pb-2 border-b border-slate-200">
-                <div class="text-sm font-bold text-navy truncate">{{ idx + 1 }}. {{ b.name || 'Nayi party' }}</div>
+                <div class="text-sm font-bold text-navy truncate">{{ idx + 1 }}. {{ b.name || 'New party' }}</div>
                 <div class="flex gap-1">
                   <button
                     type="button"
                     @click="saveBeneToSavedList(idx)"
                     class="pp-btn pp-btn-ghost px-2 py-0.5 text-[11px]"
-                    title="Saved list me rakho"
+                    title="Save to beneficiary list"
                   >Save</button>
                   <button
                     type="button"
                     @click="saveBankDetailsToParty(b)"
                     class="pp-btn pp-btn-ghost px-2 py-0.5 text-[11px] bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200"
-                    title="Party master me account likho"
+                    title="Save account on the party"
                   >Party</button>
                   <button
                     type="button"
                     @click="removeBene(idx)"
                     class="pp-btn pp-btn-ghost px-2 py-0.5 text-[11px] text-rose-600 hover:text-rose-700 hover:bg-rose-50 border border-rose-200"
-                  >Hatao</button>
+                  >Remove</button>
                 </div>
               </div>
 
@@ -608,12 +608,12 @@ onMounted(async () => {
                 <div>
                   <label class="pp-label">Party</label>
                   <select v-model="b.partyId" class="pp-input text-xs" @change="onPartyChange(idx)">
-                    <option :value="null">Khud likho</option>
+                    <option :value="null">Enter manually</option>
                     <option v-for="p in partyStore.list" :key="p.id" :value="p.id">{{ p.name }}</option>
                   </select>
                 </div>
                 <div>
-                  <label class="pp-label">Naam *</label>
+                  <label class="pp-label">Name *</label>
                   <input v-model="b.name" class="pp-input" placeholder="M/s party" />
                 </div>
               </div>
@@ -662,11 +662,11 @@ onMounted(async () => {
               </div>
 
               <details class="mt-2">
-                <summary class="cursor-pointer text-xs font-semibold text-slate-500">Bank naam, purpose</summary>
+                <summary class="cursor-pointer text-xs font-semibold text-slate-500">Bank name and purpose</summary>
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-2">
                   <div>
                     <label class="pp-label">Account name</label>
-                    <input v-model="b.acname" class="pp-input text-sm" placeholder="Bank record pe naam" />
+                    <input v-model="b.acname" class="pp-input text-sm" placeholder="Name as per bank" />
                   </div>
                   <div>
                     <label class="pp-label">Bank / branch</label>
@@ -674,16 +674,16 @@ onMounted(async () => {
                   </div>
                   <div>
                     <label class="pp-label">Purpose</label>
-                    <input v-model="b.purpose" class="pp-input text-sm" placeholder="Kaam" />
+                    <input v-model="b.purpose" class="pp-input text-sm" placeholder="Purpose" />
                   </div>
                 </div>
               </details>
             </div>
           </div>
-          <p v-if="!beneficiaries.length" class="text-sm text-slate-400">Upar party ke account se + dabao, ya + Party.</p>
+          <p v-if="!beneficiaries.length" class="text-sm text-slate-400">Use + on a party account above, or + Party.</p>
 
           <button type="button" @click="generateEmailDraft()" class="pp-btn pp-btn-primary hidden lg:block w-full py-3 mt-2 text-base">
-            Email banao
+            Create email
           </button>
         </div>
       </div>
@@ -698,14 +698,14 @@ onMounted(async () => {
           </div>
           <label class="flex items-center gap-2 text-sm font-semibold text-slate-600">
             <input type="checkbox" v-model="autoOpenGmail" class="w-4 h-4 rounded text-accent" />
-            Email banate hi Gmail kholo
+            Open Gmail when the email is created
           </label>
         </div>
 
         <div class="pp-card p-4 sm:p-6 space-y-3">
           <div class="flex items-center justify-between">
             <h2 class="font-semibold text-slate-800">Saved</h2>
-            <button type="button" class="pp-btn pp-btn-ghost !text-xs" @click="resetBeneficiaries">Draft khali</button>
+            <button type="button" class="pp-btn pp-btn-ghost !text-xs" @click="resetBeneficiaries">Clear draft</button>
           </div>
           <div class="flex flex-wrap gap-2">
             <div
@@ -717,12 +717,12 @@ onMounted(async () => {
               <button type="button" class="text-accent font-bold" @click="addFromSavedChip(b)">+</button>
               <button type="button" class="text-red-500" @click="deleteSavedChip(i)">✕</button>
             </div>
-            <span v-if="!savedBenes.length" class="text-xs text-slate-400">Save dabane se yahan chip banegi</span>
+            <span v-if="!savedBenes.length" class="text-xs text-slate-400">Saved payees appear here</span>
           </div>
         </div>
 
         <div class="pp-card p-4 sm:p-6 space-y-3">
-          <h2 class="font-semibold text-slate-800">Party ke account</h2>
+          <h2 class="font-semibold text-slate-800">Party accounts</h2>
           <div class="max-h-60 overflow-y-auto space-y-2">
             <div
               v-for="p in partiesWithBank"
@@ -740,7 +740,7 @@ onMounted(async () => {
               >+</button>
             </div>
             <div v-if="!partiesWithBank.length" class="text-center py-4 text-xs text-slate-400">
-              Abhi kisi party me account number nahi.
+              No party has an account number yet.
             </div>
           </div>
         </div>
@@ -755,7 +755,7 @@ onMounted(async () => {
         <div class="text-[11px] text-slate-500">{{ beneficiaries.length }} party</div>
         <div class="font-bold text-navy tabular-nums">₹{{ n2(totalDisbursement) }}</div>
       </div>
-      <button type="button" class="pp-btn pp-btn-primary ml-auto !py-2" @click="generateEmailDraft()">Email banao</button>
+      <button type="button" class="pp-btn pp-btn-primary ml-auto !py-2" @click="generateEmailDraft()">Create email</button>
     </div>
 
     <!-- Output Section (visible after click) -->
@@ -781,7 +781,7 @@ onMounted(async () => {
 
       <div class="flex flex-wrap gap-2 pt-2">
         <button @click="copyEmail()" class="pp-btn" :class="isCopied ? 'pp-btn-success' : 'pp-btn-primary'">
-          {{ isCopied ? 'Copy ho gaya' : 'Copy' }}
+          {{ isCopied ? 'Copied' : 'Copy' }}
         </button>
         <button @click="openGmailCompose()" class="pp-btn bg-red-600 text-white hover:bg-red-700">
           Gmail

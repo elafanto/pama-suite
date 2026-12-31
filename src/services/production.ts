@@ -212,7 +212,7 @@ export function generateCopyReelNumbers(baseReelNo: string, count: number): stri
   const n = Math.max(1, Math.floor(Number(count) || 1))
   if (!base) throw new Error('Custom reel number required')
   if (n === 1) return [base]
-  if (n > 50) throw new Error('Ek baar me max 50 reels add kar sakte ho')
+  if (n > 50) throw new Error('You can add at most 50 reels at a time')
 
   const match = base.match(/^(.*?)(\d+)$/)
   let nos: string[]
@@ -302,7 +302,7 @@ export function estimateReelWeightKg(opts: {
   const gsm = Number(opts.gsm) || 0
   if (widthMm <= 0) throw new Error('Deckle (mm) required for dia→weight')
   if (od <= 0) throw new Error('Reel dia required')
-  if (od <= core) throw new Error('Outer dia core se badi honi chahiye')
+  if (od <= core) throw new Error('Outer diameter must be greater than the core')
   if (gsm <= 0) throw new Error('GSM required for dia→weight')
   const weight = (Math.PI / 4) * (od * od - core * core) * widthMm * gsm / 1e9
   return roundWeight(weight)
@@ -410,7 +410,7 @@ export async function assertUniqueReelNosForPurchase(
   const seen = new Set<string>()
   for (const spec of specs) {
     const key = reelKey(spec.reel_no)
-    if (!key) throw new Error('Har reel ka custom reel number required hai')
+    if (!key) throw new Error('Each reel needs a custom reel number')
     if (seen.has(key)) throw new Error(`Duplicate reel number in list: ${spec.reel_no.trim()}`)
     seen.add(key)
   }
@@ -506,18 +506,18 @@ export async function createManualReels(data: {
 
   let lines: Array<{ reel_no: string; opening_weight: number }>
   if (data.lines && data.lines.length) {
-    if (data.lines.length > 50) throw new Error('Ek baar me max 50 reels add kar sakte ho')
+    if (data.lines.length > 50) throw new Error('You can add at most 50 reels at a time')
     lines = data.lines.map((l) => ({
       reel_no: String(l.reel_no || '').trim(),
       opening_weight: roundWeight(l.opening_weight),
     }))
     for (const line of lines) {
-      if (!line.reel_no) throw new Error('Har row me reel number required')
-      if (line.opening_weight <= 0) throw new Error(`Reel ${line.reel_no}: Opening KG 0 se zyada hona chahiye`)
+      if (!line.reel_no) throw new Error('Each row needs a reel number')
+      if (line.opening_weight <= 0) throw new Error(`Reel ${line.reel_no}: opening weight must be greater than 0 KG`)
     }
   } else {
     const opening_weight = roundWeight(data.opening_weight)
-    if (opening_weight <= 0) throw new Error('Reel weight 0 se zyada hona chahiye')
+    if (opening_weight <= 0) throw new Error('Reel weight must be greater than 0 KG')
     if (!String(data.reel_no || '').trim()) throw new Error('Custom reel number required')
     const reelNos = generateCopyReelNumbers(String(data.reel_no).trim(), data.copies ?? 1)
     lines = reelNos.map((reel_no) => ({ reel_no, opening_weight }))
@@ -599,10 +599,10 @@ export async function feedPaperReel(data: {
   reason?: string
   notes?: string
 }) {
-  if (!data.reel_id) throw new Error('Reel select karo')
+  if (!data.reel_id) throw new Error('Select a reel')
   const reel = await db.reel_stocks.get(data.reel_id)
   if (!reel || reel.is_deleted || reel.firm_id !== data.firm_id) {
-    throw new Error('Selected reel stock nahi mila')
+    throw new Error('Selected reel was not found in stock')
   }
   const used_weight = resolveReelFeedWeight(data.mode, Number(reel.current_weight) || 0, data.used_weight)
 
@@ -632,7 +632,7 @@ export async function feedPaperReelsBatch(data: {
   notes?: string
 }) {
   const ids = [...new Set((data.reel_ids || []).filter(Boolean))]
-  if (!ids.length) throw new Error('Kam se kam ek reel select karo')
+  if (!ids.length) throw new Error('Select at least one reel')
 
   const results = []
   for (const reel_id of ids) {
@@ -657,9 +657,9 @@ export function resolveReelFeedWeight(mode: 'full' | 'partial', available: numbe
   if (avail <= 0) throw new Error('Reel already consumed')
   if (mode === 'full') return avail
   const used = roundWeight(used_weight)
-  if (used <= 0) throw new Error('Used weight 0 se zyada hona chahiye')
+  if (used <= 0) throw new Error('Used weight must be greater than 0')
   if (used > avail) {
-    throw new Error(`Selected reel me sirf ${avail.toFixed(2)} KG available hai.`)
+    throw new Error(`Selected reel has only ${avail.toFixed(2)} KG available.`)
   }
   return used
 }
@@ -818,8 +818,8 @@ export async function consumePaperReel(data: {
   notes?: string
 }) {
   const usedWeight = Math.round((Number(data.used_weight) || 0) * 1000) / 1000
-  if (!data.reel_id) throw new Error('Reel select karo')
-  if (usedWeight <= 0) throw new Error('Used weight 0 se zyada hona chahiye')
+  if (!data.reel_id) throw new Error('Select a reel')
+  if (usedWeight <= 0) throw new Error('Used weight must be greater than 0')
 
   const now = nowISO()
   const movement = newStockMovement({
@@ -841,11 +841,11 @@ export async function consumePaperReel(data: {
 
   await db.transaction('rw', db.reel_stocks, db.stock_movements, async () => {
     const reel = await db.reel_stocks.get(data.reel_id)
-    if (!reel || reel.is_deleted || reel.firm_id !== data.firm_id) throw new Error('Selected reel stock nahi mila')
+    if (!reel || reel.is_deleted || reel.firm_id !== data.firm_id) throw new Error('Selected reel was not found in stock')
 
     const available = Number(reel.current_weight) || 0
     if (usedWeight > available) {
-      throw new Error(`Selected reel ${reel.reel_no} me sirf ${available.toFixed(2)} KG available hai.`)
+      throw new Error(`Selected reel ${reel.reel_no} has only ${available.toFixed(2)} KG available.`)
     }
 
     const current = Math.max(0, Math.round((available - usedWeight) * 1000) / 1000)
@@ -1065,11 +1065,11 @@ export function resolveRemainingWeightUpdate(currentWeight: number, remainingKg:
   const current = roundWeight(currentWeight)
   const remaining = roundWeight(remainingKg)
   if (current <= 0) throw new Error('Reel already consumed')
-  if (remaining < 0) throw new Error('Remaining weight negative nahi ho sakti')
+  if (remaining < 0) throw new Error('Remaining weight cannot be negative')
   if (remaining > current) {
-    throw new Error(`Remaining ${remaining} KG, current ${current} KG se zyada nahi ho sakti`)
+    throw new Error(`Remaining ${remaining} KG cannot exceed current ${current} KG`)
   }
-  if (remaining === current) throw new Error('Koi change nahi — remaining current ke barabar hai')
+  if (remaining === current) throw new Error('No change — remaining equals current weight')
   return { used: roundWeight(current - remaining), remaining }
 }
 
@@ -1091,10 +1091,10 @@ export async function updateReelSpecification(data: {
   /** ₹/KG — 0 / empty = no rate (excluded from average). */
   rate?: number
 }) {
-  if (!data.reel_id) throw new Error('Reel select karo')
+  if (!data.reel_id) throw new Error('Select a reel')
   const reel = await db.reel_stocks.get(data.reel_id)
   if (!reel || reel.is_deleted || reel.firm_id !== data.firm_id) {
-    throw new Error('Selected reel stock nahi mila')
+    throw new Error('Selected reel was not found in stock')
   }
 
   const reel_no = String(data.reel_no || '').trim()
@@ -1153,10 +1153,10 @@ export async function updateReelRemainingWeight(data: {
   date?: string
   notes?: string
 }) {
-  if (!data.reel_id) throw new Error('Reel select karo')
+  if (!data.reel_id) throw new Error('Select a reel')
   const reel = await db.reel_stocks.get(data.reel_id)
   if (!reel || reel.is_deleted || reel.firm_id !== data.firm_id) {
-    throw new Error('Selected reel stock nahi mila')
+    throw new Error('Selected reel was not found in stock')
   }
   const { used, remaining } = resolveRemainingWeightUpdate(
     Number(reel.current_weight) || 0,
@@ -1296,7 +1296,7 @@ export function resolveConsumableFeed(
 ): { qty: number; weight: number } {
   const availQty = Math.max(0, roundWeight(available.qty))
   const availWeight = Math.max(0, roundWeight(available.weight))
-  if (availQty <= 0 && availWeight <= 0) throw new Error('Is consumable ka stock already khali hai')
+  if (availQty <= 0 && availWeight <= 0) throw new Error('This consumable is already out of stock')
 
   if (mode === 'full') {
     return { qty: availQty, weight: availWeight }
@@ -1304,9 +1304,9 @@ export function resolveConsumableFeed(
 
   const qty = roundWeight(requested?.qty)
   const weight = roundWeight(requested?.weight)
-  if (qty <= 0 && weight <= 0) throw new Error('Feed qty ya weight 0 se zyada hona chahiye')
-  if (qty > availQty) throw new Error(`Sirf ${availQty} qty available hai`)
-  if (weight > availWeight) throw new Error(`Sirf ${availWeight} KG available hai`)
+  if (qty <= 0 && weight <= 0) throw new Error('Feed quantity or weight must be greater than 0')
+  if (qty > availQty) throw new Error(`Only ${availQty} qty is available`)
+  if (weight > availWeight) throw new Error(`Only ${availWeight} KG is available`)
   return { qty, weight }
 }
 
@@ -1317,11 +1317,11 @@ function normalizeConsumableLotInput(data: {
   qty?: number
   weight?: number
 }) {
-  if (!CONSUMABLE_STOCK_TYPES.has(data.stock_type)) throw new Error('Consumable type select karo')
+  if (!CONSUMABLE_STOCK_TYPES.has(data.stock_type)) throw new Error('Select a consumable type')
   const packs = roundWeight(data.packs ?? data.qty)
   let pack_size_kg = roundWeight(data.pack_size_kg)
   let weight = roundWeight(data.weight)
-  if (packs <= 0 && weight <= 0) throw new Error('Bags / rolls ya weight enter karo')
+  if (packs <= 0 && weight <= 0) throw new Error('Enter bags, rolls, or weight')
   if (pack_size_kg <= 0 && packs > 0 && weight > 0) {
     pack_size_kg = roundWeight(weight / packs)
   }
@@ -1355,7 +1355,7 @@ export async function createConsumableLot(data: {
   const { packs, pack_size_kg, weight } = normalizeConsumableLotInput(data)
   const ink_color = data.stock_type === 'ink' ? normalizeInkColor(data.ink_color) : ''
   if (data.stock_type === 'ink' && !ink_color) {
-    throw new Error('Ink lot me ink color required hai')
+    throw new Error('Ink color is required for an ink lot')
   }
   const remark = String(data.remark || data.notes || '').trim()
   const now = nowISO()
@@ -1424,7 +1424,7 @@ export async function consumeConsumableLot(data: {
 }) {
   const lot = await db.consumable_lots.get(data.lot_id)
   if (!lot || lot.is_deleted || lot.firm_id !== data.firm_id) {
-    throw new Error('Consumable lot nahi mila')
+    throw new Error('Consumable lot was not found')
   }
   if (lot.status !== 'active' || (Number(lot.packs_remaining) || 0) <= 0 && (Number(lot.weight_remaining) || 0) <= 0) {
     throw new Error('Lot already consumed')
@@ -1442,13 +1442,13 @@ export async function consumeConsumableLot(data: {
   } else {
     usePacks = roundWeight(data.packs)
     useWeight = roundWeight(data.weight)
-    if (usePacks <= 0 && useWeight <= 0) throw new Error('Bags ya KG enter karo')
+    if (usePacks <= 0 && useWeight <= 0) throw new Error('Enter bags or KG')
     if (usePacks > 0 && useWeight <= 0 && packSize > 0) useWeight = roundWeight(usePacks * packSize)
     if (useWeight > 0 && usePacks <= 0 && packSize > 0) {
       usePacks = Math.min(availPacks, roundWeight(useWeight / packSize))
     }
-    if (usePacks > availPacks) throw new Error(`Sirf ${availPacks} bags/rolls bache hain`)
-    if (useWeight > availWeight) throw new Error(`Sirf ${availWeight} KG available hai`)
+    if (usePacks > availPacks) throw new Error(`Only ${availPacks} bags/rolls remaining`)
+    if (useWeight > availWeight) throw new Error(`Only ${availWeight} KG is available`)
   }
 
   const remainingPacks = roundWeight(availPacks - usePacks)
@@ -1528,10 +1528,10 @@ export async function feedConsumable(data: {
   movements: StockMovement[]
   lots?: ConsumableLot[]
 }) {
-  if (!CONSUMABLE_STOCK_TYPES.has(data.stock_type)) throw new Error('Consumable type select karo')
+  if (!CONSUMABLE_STOCK_TYPES.has(data.stock_type)) throw new Error('Select a consumable type')
   const colorKey = data.stock_type === 'ink' ? inkColorKey(data.ink_color) : ''
   if (data.stock_type === 'ink' && !colorKey) {
-    throw new Error('Ink feed ke liye ink color select / enter karo')
+    throw new Error('Select or enter an ink color for the ink feed')
   }
   const lots = (data.lots || await db.consumable_lots.where('firm_id').equals(data.firm_id).toArray())
     .filter((lot) =>
@@ -1583,7 +1583,7 @@ export async function feedConsumable(data: {
       remainingPacks = roundWeight(remainingPacks - takePacks)
       remainingWeight = roundWeight(remainingWeight - takeWeight)
     }
-    if (!lastMove) throw new Error('Consumable lot se feed nahi ho paya')
+    if (!lastMove) throw new Error('Could not feed from the consumable lot')
     return lastMove
   }
 

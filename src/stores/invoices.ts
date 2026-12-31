@@ -225,8 +225,8 @@ export const useInvoiceStore = defineStore('invoices', () => {
       await repo.update(rec.id, { ledger_pending: false })
     } catch (e) {
       await repo.update(rec.id, { ledger_pending: true })
-      const message = e instanceof Error ? e.message : 'Sale voucher post nahi hua'
-      throw new Error(`${message}. Bill save ho gaya, lekin ledger pending hai. Dubara save karke voucher banao.`)
+      const message = e instanceof Error ? e.message : 'Could not post the sale voucher'
+      throw new Error(`${message}. The bill was saved, but the ledger is still pending. Save again to post the voucher.`)
     }
     await recordInvoiceMovements(rec)
     await logActivity(firmId, 'create', 'invoice', rec.id, `Invoice ${rec.bill_no} created`)
@@ -245,7 +245,7 @@ export const useInvoiceStore = defineStore('invoices', () => {
     const existing = await repo.get(id)
     if (!existing) return
     if (isInvoiceCancelled(existing)) {
-      throw new Error(`Invoice ${existing.bill_no} cancelled hai — pehle Un-cancel karo.`)
+      throw new Error(`Invoice ${existing.bill_no} is cancelled — un-cancel it first.`)
     }
     await assertSalesMonthWritable(existing.firm_id, existing.date, patch.date)
     if (patch.grand_total != null) {
@@ -254,7 +254,7 @@ export const useInvoiceStore = defineStore('invoices', () => {
       if (paid > nextTotal + 0.01) {
         const extra = money(paid - nextTotal)
         throw new Error(
-          `Bill value ₹${nextTotal.toFixed(2)} hai, receipt ₹${paid.toFixed(2)} lagi hai. Pehle extra ₹${extra.toFixed(2)} ko advance banao ya receipt edit karo. Bill save nahi hui.`,
+          `Bill value is ₹${nextTotal.toFixed(2)}, but receipts of ₹${paid.toFixed(2)} are applied. Move the extra ₹${extra.toFixed(2)} to advance, or edit the receipt. The bill was not saved.`,
         )
       }
     }
@@ -297,8 +297,8 @@ export const useInvoiceStore = defineStore('invoices', () => {
         await repo.update(id, { ledger_pending: false })
       } catch (e) {
         await repo.update(id, { ledger_pending: true })
-        const message = e instanceof Error ? e.message : 'Sale voucher post nahi hua'
-        throw new Error(`${message}. Bill update ho gaya, lekin ledger pending hai.`)
+        const message = e instanceof Error ? e.message : 'Could not post the sale voucher'
+        throw new Error(`${message}. The bill was updated, but the ledger is still pending.`)
       }
       await recordInvoiceMovements(rec)
       await logActivity(rec.firm_id, 'update', 'invoice', rec.id, `Invoice ${rec.bill_no} updated`)
@@ -334,7 +334,7 @@ export const useInvoiceStore = defineStore('invoices', () => {
   async function uncancel(id: string) {
     const existing = await repo.get(id)
     if (!existing || existing.is_deleted) throw new Error('Invoice not found')
-    if (!isInvoiceCancelled(existing)) throw new Error(`Invoice ${existing.bill_no} cancelled nahi hai`)
+    if (!isInvoiceCancelled(existing)) throw new Error(`Invoice ${existing.bill_no} is not cancelled`)
     await assertSalesMonthWritable(existing.firm_id, existing.date)
 
     const now = nowISO()
@@ -401,7 +401,7 @@ export const useInvoiceStore = defineStore('invoices', () => {
     const existing = await repo.get(id)
     if (!existing) return
     if (!isInvoiceActive(existing)) {
-      throw new Error(`Invoice ${existing.bill_no} cancelled/deleted — payment nahi ho sakta`)
+      throw new Error(`Invoice ${existing.bill_no} cancelled/deleted — payment cannot be recorded`)
     }
 
     const paymentAmount = money(Math.max(0, amount))
@@ -458,7 +458,7 @@ export const useInvoiceStore = defineStore('invoices', () => {
     }
 
     if (!existing.party_id) {
-      throw new Error('Party save nahi hai. Pehle party choose karo, phir receipt banao.')
+      throw new Error('Party is not saved. Choose a party first, then record the receipt.')
     }
     const saved = await accounting.postOnAccount({
       partyId: existing.party_id,
@@ -485,10 +485,10 @@ export const useInvoiceStore = defineStore('invoices', () => {
   async function clearPayment(id: string, voucherId?: string) {
     const existing = await repo.get(id)
     if (!existing) {
-      throw new Error('Invoice nahi mili — payment clear fail')
+      throw new Error('Invoice was not found — could not clear the payment')
     }
     if (!isInvoiceActive(existing)) {
-      throw new Error(`Invoice ${existing.bill_no} cancelled/deleted — payment clear nahi ho sakta`)
+      throw new Error(`Invoice ${existing.bill_no} cancelled/deleted — payment cannot be cleared`)
     }
 
     const firmInvoices = await db.invoices.where('firm_id').equals(existing.firm_id).toArray()
@@ -501,7 +501,7 @@ export const useInvoiceStore = defineStore('invoices', () => {
     const action = resolvePaymentClearAction(existing.amt_paid || 0, plan.hasCoveringVoucher)
 
     if (action === 'none') {
-      throw new Error(`Invoice ${existing.bill_no} par koi payment nahi hai.`)
+      throw new Error(`Invoice ${existing.bill_no} has no payment.`)
     }
 
     const covering = firmVouchers
@@ -512,7 +512,7 @@ export const useInvoiceStore = defineStore('invoices', () => {
     const stamp = new Date().toISOString().slice(0, 10)
 
     if (voucherId && !target) {
-      throw new Error('Voucher nahi mili — payment clear fail')
+      throw new Error('Voucher was not found — could not clear the payment')
     }
 
     if (!target) {
@@ -566,9 +566,9 @@ export const useInvoiceStore = defineStore('invoices', () => {
   /** Match the bill's paid figure to the receipt already saved. apply=false only previews. Never deletes a receipt. */
   async function alignPaidToReceipt(id: string, apply = false) {
     const existing = await repo.get(id)
-    if (!existing) throw new Error('Invoice nahi mili')
+    if (!existing) throw new Error('Invoice was not found')
     if (!isInvoiceActive(existing)) {
-      throw new Error(`Invoice ${existing.bill_no} cancelled/deleted — paid nahi badlega`)
+      throw new Error(`Invoice ${existing.bill_no} cancelled/deleted — paid amount will not change`)
     }
     const vouchers = await db.vouchers
       .where('firm_id')
@@ -576,7 +576,7 @@ export const useInvoiceStore = defineStore('invoices', () => {
       .filter((v) => !v.is_deleted && (v.type === 'RECEIPT' || v.type === 'PAYMENT'))
       .toArray()
     if (!findCoveringPayVouchers(existing.id, vouchers).length) {
-      throw new Error(`${existing.bill_no} par receipt nahi mili. Paid nahi badla.`)
+      throw new Error(`${existing.bill_no} has no receipt. Paid amount was not changed.`)
     }
     const receiptPaid = allocatedReceiptOnBill(existing.id, vouchers)
     const nextPaid = money(Math.min(money(existing.grand_total), receiptPaid))
@@ -602,7 +602,7 @@ export const useInvoiceStore = defineStore('invoices', () => {
   /** Dispute flag. Does not change the bill amount or any receipt. Locked months included. */
   async function setPaymentHold(id: string, hold: boolean) {
     const existing = await repo.get(id)
-    if (!existing) throw new Error('Invoice nahi mili')
+    if (!existing) throw new Error('Invoice was not found')
     if (!isInvoiceActive(existing)) throw new Error(`Invoice ${existing.bill_no} cancelled/deleted`)
     await repo.update(id, { payment_hold: hold })
     await logActivity(
@@ -610,7 +610,7 @@ export const useInvoiceStore = defineStore('invoices', () => {
       'update',
       'invoice',
       id,
-      hold ? `${existing.bill_no} hold — FIFO is bill ko chhodega` : `${existing.bill_no} hold hata`,
+      hold ? `${existing.bill_no} hold — FIFO will skip this bill` : `${existing.bill_no} hold removed`,
     )
     await load()
   }

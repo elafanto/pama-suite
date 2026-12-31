@@ -114,7 +114,7 @@ describe('resolveReelFeedWeight', () => {
   it('rejects over-feed and empty reels', () => {
     expect(() => resolveReelFeedWeight('partial', 50, 60)).toThrow(/available/)
     expect(() => resolveReelFeedWeight('full', 0)).toThrow(/consumed/)
-    expect(() => resolveReelFeedWeight('partial', 50, 0)).toThrow(/0 se zyada/)
+    expect(() => resolveReelFeedWeight('partial', 50, 0)).toThrow(/greater than 0/)
   })
 })
 
@@ -165,7 +165,7 @@ describe('resolveConsumableFeed', () => {
   })
 
   it('rejects empty stock and over-feed', () => {
-    expect(() => resolveConsumableFeed('full', { qty: 0, weight: 0 })).toThrow(/khali/)
+    expect(() => resolveConsumableFeed('full', { qty: 0, weight: 0 })).toThrow(/out of stock/)
     expect(() => resolveConsumableFeed('partial', { qty: 5, weight: 10 }, { qty: 6 })).toThrow(/qty/)
   })
 })
@@ -354,10 +354,10 @@ describe('resolveRemainingWeightUpdate', () => {
   })
 
   it('rejects remaining above current, negative, empty, or no-op', () => {
-    expect(() => resolveRemainingWeightUpdate(100, 110)).toThrow(/zyada/)
+    expect(() => resolveRemainingWeightUpdate(100, 110)).toThrow(/cannot exceed/)
     expect(() => resolveRemainingWeightUpdate(100, -1)).toThrow(/negative/)
     expect(() => resolveRemainingWeightUpdate(0, 0)).toThrow(/consumed/)
-    expect(() => resolveRemainingWeightUpdate(100, 100)).toThrow(/barabar/)
+    expect(() => resolveRemainingWeightUpdate(100, 100)).toThrow(/equals/)
   })
 })
 

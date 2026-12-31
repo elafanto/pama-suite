@@ -582,7 +582,7 @@ function clearAgainstInvoice() {
 
 function createNoteFromHistory(inv: Invoice, noteType: 'CREDIT_NOTE' | 'DEBIT_NOTE') {
   if (!isTaxInvoiceDoc(inv) || !isInvoiceActive(inv)) {
-    return alert('Credit/Debit note sirf active Tax Invoice / Bill of Supply se bana sakte ho.')
+    return alert('A credit or debit note can be created only from an active tax invoice or bill of supply.')
   }
   resetForm()
   form.doc_type = noteType
@@ -619,14 +619,14 @@ function tryAutoEwayDownload(invoice: Invoice): string {
   const el = getEwayEligibility(invoice)
   if (!el.show) return ''
   if (!el.autoSelect && !form.downloadEwayOnSave) {
-    return '\n\nE-Way optional hai (₹50,000 se kam). Tick karo to save ke saath JSON niklega, ya History me 🚚 se lo.'
+    return '\n\nE-Way is optional (below ₹50,000). Select the option to download JSON on save, or download it from History.'
   }
   if (!(invoice.vehicle || '').trim()) {
-    return '\n\nE-Way: vehicle number transport section me bharein, phir History se JSON download karein.'
+    return '\n\nE-Way: enter the vehicle number in the transport section, then download the JSON from History.'
   }
   try {
     downloadEwayJson([invoice], firm, partyLookup)
-    return '\n\nE-Way JSON download ho gaya (1 bill). Upload: ewaybillgst.gov.in → Generate Bulk'
+    return '\n\nE-Way JSON downloaded (1 bill). Upload at ewaybillgst.gov.in → Generate Bulk'
   } catch (e: any) {
     return `\n\nE-Way JSON error: ${e?.message || 'failed'}`
   }
@@ -634,10 +634,10 @@ function tryAutoEwayDownload(invoice: Invoice): string {
 
 function downloadEwayForHistoryBill(inv: Invoice) {
   const firm = firmStore.activeFirm
-  if (!firm) return alert('Active firm set karein')
+  if (!firm) return alert('Select an active firm.')
   const el = getEwayEligibility(inv)
-  if (!el.show) return alert('Is bill par E-Way JSON nahi banta (amount / type check karein).')
-  if (!(inv.vehicle || '').trim()) return alert('Is bill me vehicle number nahi — pehle bill edit karke transport bharein.')
+  if (!el.show) return alert('E-Way JSON is not available for this bill. Check the amount and document type.')
+  if (!(inv.vehicle || '').trim()) return alert('This bill has no vehicle number. Edit the bill and complete the transport details first.')
   try {
     downloadEwayJson([inv], firm, partyLookup)
     alert(`E-Way JSON downloaded for ${inv.bill_no}`)
@@ -808,7 +808,7 @@ watch(
     if (!id || id === prev) return
     const party = formSelectedParty.value
     if (!party || normalizePaymentDays(party.payment_days) != null) return
-    alert(`${party.name} par due days nahi likhe.\n\nBill terms mein ${DEFAULT_PAYMENT_DAYS} days laga diya. Party me sahi din bhar do.`)
+    alert(`${party.name} has no due days.\n\nBill terms use ${DEFAULT_PAYMENT_DAYS} days. Update the party with the correct number of days.`)
   },
 )
 const formInvoiceTerms = computed(() => {
@@ -931,20 +931,20 @@ function ewayLevelLabel(b: Invoice) {
 
 function alertCombinedEway(result: { count: number; skipped: string[] }) {
   const skip = result.skipped.length
-    ? `\n\n${result.skipped.length} bill file me nahi gayi:\n${result.skipped.slice(0, 8).join('\n')}`
+    ? `\n\n${result.skipped.length} bill(s) were not included in the file:\n${result.skipped.slice(0, 8).join('\n')}`
     : ''
   alert(
-    `${result.count} E-Way bills ek JSON me combine ho gayi.\n`
-    + 'Ek baar upload: ewaybillgst.gov.in → Generate Bulk — saari ek saath nikal jayengi.'
+    `${result.count} E-Way bills were combined into one JSON file.\n`
+    + 'Upload once at ewaybillgst.gov.in → Generate Bulk. All selected bills will be generated together.'
     + skip,
   )
 }
 
 function downloadSelectedEwayJson() {
   const firm = firmStore.activeFirm
-  if (!firm) return alert('Active firm set karein')
+  if (!firm) return alert('Select an active firm.')
   const selected = ewayCandidates.value.filter((b) => ewaySelected.value.includes(b.id))
-  if (!selected.length) return alert('Kam se kam ek bill select karein')
+  if (!selected.length) return alert('Select at least one bill.')
   try {
     alertCombinedEway(downloadCombinedEwayJson(selected, firm, partyLookup))
   } catch (e: any) {
@@ -954,9 +954,9 @@ function downloadSelectedEwayJson() {
 
 function downloadHistoryCombinedEway() {
   const firm = firmStore.activeFirm
-  if (!firm) return alert('Active firm set karein')
+  if (!firm) return alert('Select an active firm.')
   const selected = invoiceStore.list.filter((b) => selectedHistoryIds.value.includes(b.id))
-  if (!selected.length) return alert('Kam se kam ek bill select karein')
+  if (!selected.length) return alert('Select at least one bill.')
   try {
     alertCombinedEway(downloadCombinedEwayJson(selected, firm, partyLookup))
   } catch (e: any) {
@@ -994,9 +994,9 @@ const buyerTaxLine = computed(() => {
   const gst = formatGstin(p?.gst || buyerGstin.value)
   const stateRaw = p?.state || (form.sameAsBuyer ? '' : form.ship.state) || (gst ? gst.slice(0, 2) : '')
   const stateName = stateRaw ? getStateName(stateRaw) : ''
-  const stateText = stateName && stateName !== 'Unknown' ? stateName : (stateRaw || 'state khali')
+  const stateText = stateName && stateName !== 'Unknown' ? stateName : (stateRaw || 'state missing')
   if (p?.is_consumer) return `Consumer · ${stateText}`
-  return `GSTIN ${gst || 'khali'} · ${stateText}`
+  return `GSTIN ${gst || 'missing'} · ${stateText}`
 })
 
 const buyerTaxMissing = computed(() => {
@@ -1116,18 +1116,18 @@ async function bulkCancelHistory() {
   const targets = selectedHistoryIds.value
     .map((id) => invoiceStore.list.find((b) => b.id === id))
     .filter((b): b is Invoice => !!b && isInvoiceActive(b))
-  if (!targets.length) return alert('Selected me koi active bill nahi (cancelled pehle se cancel nahi).')
+  if (!targets.length) return alert('None of the selected bills are active. Cancelled bills cannot be cancelled again.')
   const locked = targets.filter((b) => firmStore.isSalesLocked(b.date))
   if (locked.length) {
     return alert(
-      `Locked sales month me ${locked.length} bill(s) hain — pehle month unlock karo.\n`
+      `${locked.length} bill(s) are in a locked sales month. Unlock the month first.\n`
       + locked.slice(0, 5).map((b) => `${b.bill_no} (${salesPeriodFromDate(b.date)})`).join('\n'),
     )
   }
   if (!confirm(
     `Cancel ${targets.length} selected bill(s)?\n\n`
     + `${bulkCancelMoneyText(targets)}\n\n`
-    + 'History me Cancelled dikhenge; GSTR Table 13 me count.',
+    + 'They will show as Cancelled in History and will be counted in GSTR Table 13.',
   )) return
   try {
     for (const inv of targets) {
@@ -1157,11 +1157,11 @@ function bulkCancelMoneyText(targets: Invoice[]): string {
     }
   }
   const head = seen.size
-    ? `${seen.size} receipt, ₹${reverseRupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} reverse hoga.`
-    : 'In bills par koi receipt nahi. Sirf bills cancel hongi.'
+    ? `${seen.size} receipt, ₹${reverseRupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} will be reversed.`
+    : 'These bills have no receipts. Only the bills will be cancelled.'
   const shown = bits.slice(0, 8)
-  const more = bits.length > 8 ? [`aur ${bits.length - 8} bill`] : []
-  const advance = advanceStays ? ['Alag advance receipt se nahi katega. Advance khata pe rahega.'] : []
+  const more = bits.length > 8 ? [`and ${bits.length - 8} more bill(s)`] : []
+  const advance = advanceStays ? ['The separate advance receipt will not be reduced. The advance will remain on the ledger.'] : []
   return [head, ...shown, ...more, ...advance].join('\n')
 }
 
@@ -1172,8 +1172,8 @@ async function cancelInvoice(inv: Invoice) {
   if (!isInvoiceActive(inv)) return alert('Bill already cancelled / deleted')
   if (!confirm(
     `Cancel invoice ${inv.bill_no}?\n\n`
-    + `• History me Cancelled badge ke saath dikhega\n`
-    + `• Print/PDF pe CANCELLED watermark\n`
+    + `• It will show in History with a Cancelled badge\n`
+    + `• Print and PDF will show a CANCELLED watermark\n`
     + `• Ledger + stock reverse\n`
     + `• Bill number reserved (GSTR Table 13 cancelled)\n\n`
     + describeBillCancelMoney(inv.id, accountingStore.vouchers).summary
@@ -1190,7 +1190,7 @@ async function cancelInvoice(inv: Invoice) {
         lockedSalesMonths: firmStore.lockedSalesMonths,
         omitInvoiceId: inv.id,
       }), inv.party_id),
-    ) || 'Is bill ka hissa agle bills par FIFO se chala jayega.'),
+    ) || 'This bill’s share will move to later bills under FIFO.'),
   )) return
   try {
     await invoiceStore.cancel(inv.id)
@@ -1212,7 +1212,7 @@ function openUncancelModal(inv: Invoice) {
   if (firmStore.isSalesLocked(inv.date)) {
     return alert(salesMonthLockMessage(salesPeriodFromDate(inv.date)))
   }
-  if (!isInvoiceCancelled(inv)) return alert('Bill cancelled nahi hai')
+  if (!isInvoiceCancelled(inv)) return alert('This bill is not cancelled.')
   dangerMenuId.value = null
   dangerModal.value = { mode: 'uncancel', inv, typedBill: '', typedPhrase: '' }
 }
@@ -1235,7 +1235,7 @@ async function confirmDangerModal() {
   try {
     if (m.mode === 'hard_delete') {
       await invoiceStore.hardDelete(m.inv.id)
-      alert(`Invoice ${m.inv.bill_no} hard-deleted (history se hide). Number reserved.`)
+      alert(`Invoice ${m.inv.bill_no} was removed from history. The number remains reserved.`)
     } else {
       await invoiceStore.uncancel(m.inv.id)
       alert(`Invoice ${m.inv.bill_no} un-cancelled — ledger/stock restore.`)
@@ -1248,8 +1248,8 @@ async function confirmDangerModal() {
 
 async function lockSelectedSalesMonth() {
   const p = salesPeriodFromDate(lockMonth.value)
-  if (!p) return alert('Month select karo')
-  if (!confirm(`Lock sales bills for ${periodLabelYm(p)}?\n\nIs month ke bills create/edit/delete nahi ho payenge (payment allowed).`)) return
+  if (!p) return alert('Select a month.')
+  if (!confirm(`Lock sales bills for ${periodLabelYm(p)}?\n\nBills in this month cannot be created, edited, or deleted. Payments remain allowed.`)) return
   const res = await firmStore.lockSalesMonth(p)
   if (!res.ok) return alert(res.error)
   alert(`${periodLabelYm(p)} locked.`)
@@ -1257,8 +1257,8 @@ async function lockSelectedSalesMonth() {
 
 async function unlockSelectedSalesMonth() {
   const p = salesPeriodFromDate(lockMonth.value)
-  if (!p) return alert('Month select karo')
-  if (!confirm(`Unlock ${periodLabelYm(p)}?\n\nPhir se bills edit/delete ho sakte hain.`)) return
+  if (!p) return alert('Select a month.')
+  if (!confirm(`Unlock ${periodLabelYm(p)}?\n\nBills can be edited or deleted again.`)) return
   const res = await firmStore.unlockSalesMonth(p)
   if (!res.ok) return alert(res.error)
   alert(`${periodLabelYm(p)} unlocked.`)
@@ -1267,7 +1267,7 @@ async function unlockSelectedSalesMonth() {
 function downloadPDF(inv?: Invoice) {
   const bill = inv || previewInvoice.value
   const firm = firmStore.activeFirm
-  if (!bill || !firm) return alert('Bill ya firm nahi mila')
+  if (!bill || !firm) return alert('Bill or firm was not found.')
   try {
     downloadInvoicePdf(bill, firm, partyLookup)
   } catch (e: any) {
@@ -1277,18 +1277,18 @@ function downloadPDF(inv?: Invoice) {
 
 async function bulkDownloadPDF() {
   const firm = firmStore.activeFirm
-  if (!firm) return alert('Active firm set karein')
-  if (!selectedHistoryIds.value.length) return alert('Kam se kam ek bill select karein')
+  if (!firm) return alert('Select an active firm.')
+  if (!selectedHistoryIds.value.length) return alert('Select at least one bill.')
   const selected = invoiceStore.list.filter((b) => selectedHistoryIds.value.includes(b.id))
-  if (!selected.length) return alert('Selected bills nahi mile')
+  if (!selected.length) return alert('Selected bills were not found.')
   try {
     const result = await bulkDownloadInvoicePdf(selected, firm, partyLookup, bulkPdfCopy.value)
     const copyLabel = INVOICE_PDF_COPY_OPTIONS.find((o) => o.value === bulkPdfCopy.value)?.label || 'Office copy'
     const missing = result.missingPaymentDays
     const extra = missing.length
-      ? `\n\nIn parties par due days nahi. Terms mein ${DEFAULT_PAYMENT_DAYS} days laga diya:\n${missing.join('\n')}`
+      ? `\n\nThese parties have no due days. Terms use ${DEFAULT_PAYMENT_DAYS} days:\n${missing.join('\n')}`
       : ''
-    alert(`${result.count} ${copyLabel} PDF download ho gaye${extra}`)
+    alert(`${result.count} ${copyLabel} PDF(s) downloaded${extra}`)
   } catch (e: any) {
     alert('Bulk PDF failed: ' + (e?.message || 'unknown error'))
   }
@@ -1302,7 +1302,7 @@ async function sharePDFViaWhatsApp() {
     downloadInvoicePdf(inv, firm, partyLookup)
   } catch { /* continue to WhatsApp */ }
   const msg = encodeURIComponent(
-    `Invoice ${inv.bill_no} dated ${inv.date}\nAmount: ₹${n2(inv.grand_total)}\n\nPDF download ho gaya — chat me attach karein.`,
+    `Invoice ${inv.bill_no} dated ${inv.date}\nAmount: ₹${n2(inv.grand_total)}\n\nThe PDF has been downloaded. Attach it in the chat.`,
   )
   const phone = (inv.party_snapshot?.phone || '').replace(/\D/g, '')
   const url = phone ? `https://wa.me/91${phone}?text=${msg}` : `https://wa.me/?text=${msg}`
@@ -1359,7 +1359,7 @@ async function saveInvoice() {
   if (!firmStore.activeFirmId) return alert('Please set up an active firm first.')
   if (!form.party_name.trim()) return alert('Customer name is required.')
   if (isNoteForm.value && !(form.against_bill_no || '').trim()) {
-    return alert('Credit/Debit note ke liye Against Invoice select karo.')
+    return alert('Select the original invoice for this credit or debit note.')
   }
   if (firmStore.isSalesLocked(form.date)) {
     return alert(salesMonthLockMessage(salesPeriodFromDate(form.date)))
@@ -1372,7 +1372,7 @@ async function saveInvoice() {
   }
 
   if (isDuplicateBillNo.value) {
-    return alert(`Invoice number ${form.bill_no} already exists. Save nahi hoga.`)
+    return alert(`Invoice number ${form.bill_no} already exists. It cannot be saved.`)
   }
 
   if (editingId.value && !form.bill_no.trim()) return alert('Invoice number required')
@@ -1477,7 +1477,7 @@ async function saveInvoice() {
       }
       openPrintPreview(savedInvoice)
       const kind = isDeliveryChallan(savedInvoice) ? 'Challan' : 'Invoice'
-      alert(`${kind} ${savedInvoice.bill_no} saved.${ewayNote}\n\nPDF download shuru ho gaya — preview me dubara PDF le sakte ho.`)
+      alert(`${kind} ${savedInvoice.bill_no} saved.${ewayNote}\n\nThe PDF download has started. You can download it again from the preview.`)
     }
 
     saveBillDefaults()
@@ -1499,7 +1499,7 @@ async function saveInvoice() {
 // Edit existing invoice
 function editInvoice(inv: Invoice) {
   if (isInvoiceCancelled(inv)) {
-    alert(`Invoice ${inv.bill_no} cancelled hai — pehle Un-cancel karo.`)
+    alert(`Invoice ${inv.bill_no} is cancelled. Un-cancel it first.`)
     return
   }
   if (firmStore.isSalesLocked(inv.date)) {
@@ -1653,8 +1653,8 @@ const filteredInvoices = salesSort.sortedFrom(filteredInvoicesBase, {
 function openPaymentModal(inv: Invoice) {
   if (hidesBillReceivable(inv)) {
     return alert(isCreditNote(inv)
-      ? 'Credit note pe outstanding / payment record nahi hota.'
-      : 'Is document pe payment record nahi hota.')
+      ? 'Outstanding and payments are not recorded on a credit note.'
+      : 'Payments are not recorded on this document.')
   }
   payInvoiceId.value = inv.id
   const outstanding = historyDue(inv)
@@ -1716,8 +1716,8 @@ async function savePayment() {
     )
     showPaymentModal.value = false
     const receiptLine = saved?.voucherNo ? `\nReceipt ${saved.voucherNo} · ₹${n2(saved.amount)}` : ''
-    alert(`Receipt ban gayi. Poori rakaam ek credit hai. Bill par split nahi hui.${receiptLine}`)
-    if (saved?.voucherNo && confirm('Receipt PDF download karein?')) {
+    alert(`Payment recorded successfully. The full amount is one credit and is not split across bills.${receiptLine}`)
+    if (saved?.voucherNo && confirm('Download the receipt PDF?')) {
       downloadReceiptPdf({
         firmName: firmStore.activeFirm?.name || '',
         voucherNo: saved.voucherNo,
@@ -1931,17 +1931,17 @@ onMounted(async () => {
       <!-- Main Form Area -->
       <div class="lg:col-span-3 space-y-3">
         <div v-if="isChallanForm" class="pp-card !p-2 border border-sky-200 bg-sky-50 text-xs text-sky-900">
-          <strong>Job work delivery challan</strong> — number <span class="font-mono">DC-…</span> series; GSTR B2B me nahi.
+          <strong>Job work delivery challan</strong> — number <span class="font-mono">DC-…</span> series; not included in GSTR-1 B2B.
         </div>
         <div v-else-if="isNoteForm" class="pp-card !p-2 border border-violet-200 bg-violet-50 text-xs text-violet-900">
           <strong>{{ docKind(form.doc_type) === 'CREDIT_NOTE' ? 'Credit Note' : 'Debit Note' }}</strong>
-          — series <span class="font-mono">{{ docKind(form.doc_type) === 'CREDIT_NOTE' ? 'CN' : 'DN' }}</span>; Against Invoice select karo.
+          — series <span class="font-mono">{{ docKind(form.doc_type) === 'CREDIT_NOTE' ? 'CN' : 'DN' }}</span>; Select the original invoice.
         </div>
         <div v-if="formEwayEligibility.show" class="pp-card !p-2 border border-amber-200 bg-amber-50 text-xs text-amber-900 space-y-1">
           <div>🚚 <strong>E-Way:</strong> {{ formEwayEligibility.reason }}</div>
           <label v-if="!editingId && !formEwayEligibility.autoSelect" class="flex items-center gap-2 font-semibold">
             <input v-model="form.downloadEwayOnSave" type="checkbox" class="accent-amber-700" />
-            Save pe E-Way JSON download karo
+            Download E-Way JSON on save
           </label>
         </div>
         <div class="pp-card !p-3 space-y-2">
@@ -2027,7 +2027,7 @@ onMounted(async () => {
             </label>
             <button type="button" class="text-[11px] text-accent underline ml-auto" @click="detectGstType">Auto GSTIN</button>
             <p v-if="editingId && !formIsIntra" class="basis-full text-[10px] text-amber-800">
-              IGST bill — same-state buyer ho to CGST+SGST select karke update karo.
+              This is an IGST bill. If the buyer is in the same state, select CGST+SGST and update.
             </p>
           </div>
 
@@ -2098,7 +2098,7 @@ onMounted(async () => {
                   </p>
                 </template>
                 <template v-else>
-                  <p class="text-[10px] text-amber-700">Alag consignee — neeche details bharein</p>
+                  <p class="text-[10px] text-amber-700">Different consignee — enter the details below</p>
                 </template>
               </div>
             </div>
@@ -2114,14 +2114,14 @@ onMounted(async () => {
                   v-model="form.ship.name"
                   list="customerList"
                   class="pp-input !py-1.5 !text-sm"
-                  placeholder="Party name search karo..."
+                  placeholder="Search party name..."
                   @input="handleConsigneeSelect"
                   @change="handleConsigneeSelect"
                 />
               </div>
               <div><label class="pp-label !mb-0.5">GSTIN</label><input v-model="form.ship.gstin" @input="onShipGstinInput" class="pp-input !py-1.5 !text-sm uppercase" placeholder="05ABCDE1234F1Z5" /></div>
             </div>
-            <p class="text-[10px] text-slate-500">Parties mein save karo, phir yahan naam choose karo — address, city, PIN aur GSTIN khud aa jayenge.</p>
+            <p class="text-[10px] text-slate-500">Save the party first, then select the name here. Address, city, PIN, and GSTIN will fill in automatically.</p>
             <div><label class="pp-label !mb-0.5">Address</label><input v-model="form.ship.addr" class="pp-input !py-1.5 !text-sm" /></div>
             <div class="grid grid-cols-3 gap-2">
               <div><label class="pp-label !mb-0.5">City</label><input v-model="form.ship.city" class="pp-input !py-1.5 !text-sm" /></div>
@@ -2193,12 +2193,12 @@ onMounted(async () => {
           >
             <input v-model="form.update_stock" type="checkbox" class="mt-0.5 rounded" />
             <span class="text-sm text-slate-700">
-              <strong v-if="form.doc_type === 'CREDIT_NOTE'">Stock wapas add karo</strong>
-              <strong v-else>Stock / inventory se minus karo</strong>
+              <strong v-if="form.doc_type === 'CREDIT_NOTE'">Return stock</strong>
+              <strong v-else>Deduct from stock</strong>
               <span class="block text-xs text-slate-500 mt-0.5">
-                <template v-if="form.doc_type === 'CREDIT_NOTE'">Tick karne par linked item ki qty wapas stock mein aayegi.</template>
-                <template v-else-if="form.doc_type === 'DEBIT_NOTE'">Tick karne par linked item ki qty stock se kam hogi.</template>
-                <template v-else>Sirf tick karne par tracked items ki qty kam hogi. Bina tick ke sirf sales bill / accounting save hogi.</template>
+                <template v-if="form.doc_type === 'CREDIT_NOTE'">When selected, the linked item quantity is added back to stock.</template>
+                <template v-else-if="form.doc_type === 'DEBIT_NOTE'">When selected, the linked item quantity is deducted from stock.</template>
+                <template v-else>Tracked item quantities are deducted only when this is selected. Otherwise only the sales bill and accounting entry are saved.</template>
               </span>
             </span>
           </label>
@@ -2463,10 +2463,10 @@ onMounted(async () => {
                 <option value="BANK">Bank Transfer (RTGS/NEFT)</option>
               </select>
               <p class="text-[11px] text-slate-500 mt-1 leading-snug">
-                Sirf bill pe print hota hai. Paisa Record Payment se record karo — status yahan se nahi badlega.
+                This prints on the bill only. Record the receipt under Record Payment. Status does not change here.
                 <span v-if="formSelectedParty" :class="formPartyDaysMissing ? 'text-rose-700 font-semibold' : ''">
                   Terms: payment within {{ formPartyDaysMissing ? DEFAULT_PAYMENT_DAYS : formSelectedParty.payment_days }} days.
-                  <template v-if="formPartyDaysMissing"> Due days party par nahi — 7 default.</template>
+                  <template v-if="formPartyDaysMissing"> Due days are not set on the party — 7 days is the default.</template>
                 </span>
               </p>
             </div>
@@ -2485,10 +2485,10 @@ onMounted(async () => {
           </div>
           <p v-if="formMonthLocked" class="text-[11px] text-rose-700 bg-rose-50 border border-rose-100 rounded px-2 py-1.5">
             {{ salesMonthLockMessage(salesPeriodFromDate(form.date)) }}
-            Sales History se unlock kar sakte ho.
+            You can unlock it from Sales History.
           </p>
           <p v-if="!editingId" class="text-[10px] text-slate-500 leading-relaxed">
-            Save par invoice number auto + PDF download (3 copies).
+            On save, the invoice number is assigned automatically and a PDF (3 copies) is downloaded.
           </p>
           <button @click="resetForm" class="pp-btn pp-btn-ghost w-full text-xs">Reset Form</button>
         </div>
@@ -2536,8 +2536,8 @@ onMounted(async () => {
           🔓 Unlock month
         </button>
         <p class="text-[11px] text-amber-900 w-full sm:w-auto sm:flex-1 leading-relaxed">
-          GSTR-1 file ke baad month lock karo — us month ke sale bills edit/delete nahi honge.
-          Payment record phir bhi chalega. Purchases par asar nahi.
+          After filing GSTR-1, lock the month. Sales bills in that month cannot be edited or deleted.
+          Payments can still be recorded. Purchases are not affected.
           <span v-if="lockedMonthsList.length" class="block mt-1 font-semibold">
             Locked: {{ lockedMonthsList.map(periodLabelYm).join(', ') }}
           </span>
@@ -2545,8 +2545,8 @@ onMounted(async () => {
       </div>
 
       <div class="flex gap-3 flex-wrap items-end">
-        <button type="button" class="pp-btn !text-xs" :class="historyIsMonth ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="showThisMonthHistory">Is mahine</button>
-        <button type="button" class="pp-btn !text-xs" :class="historyIsAll ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="showAllHistory">Saari</button>
+        <button type="button" class="pp-btn !text-xs" :class="historyIsMonth ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="showThisMonthHistory">This month</button>
+        <button type="button" class="pp-btn !text-xs" :class="historyIsAll ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="showAllHistory">All</button>
         <input v-model="search" class="pp-input max-w-xs" placeholder="Search Bill No / Client..." />
         <input v-model="histFrom" type="date" class="pp-input !w-36" title="From date" />
         <input v-model="histTo" type="date" class="pp-input !w-36" title="To date" />
@@ -2576,7 +2576,7 @@ onMounted(async () => {
           v-if="selectedHistoryIds.length"
           v-model="bulkPdfCopy"
           class="pp-input max-w-[160px] !text-xs"
-          title="Kaun si copy print karni hai"
+          title="Which copy to print"
         >
           <option v-for="opt in INVOICE_PDF_COPY_OPTIONS" :key="opt.value" :value="opt.value">
             {{ opt.label }}
@@ -2591,7 +2591,7 @@ onMounted(async () => {
           v-if="selectedHistoryIds.length"
           type="button"
           class="pp-btn pp-btn-ghost !text-xs"
-          title="Selected bills ka ek hi E-Way JSON — NIC pe ek baar upload"
+          title="One E-Way JSON for the selected bills — upload once on the NIC portal"
           @click="downloadHistoryCombinedEway"
         >Combine E-Way JSON ({{ selectedHistoryIds.length }})</button>
         <button
@@ -2603,7 +2603,7 @@ onMounted(async () => {
       </div>
 
       <div class="lg:hidden space-y-2">
-        <div v-if="filteredInvoices.length === 0" class="pp-card p-6 text-center text-sm text-slate-400">Koi bill nahi.</div>
+        <div v-if="filteredInvoices.length === 0" class="pp-card p-6 text-center text-sm text-slate-400">No bills.</div>
         <div
           v-for="inv in filteredInvoices"
           :key="inv.id"
@@ -2651,7 +2651,7 @@ onMounted(async () => {
                 <button v-if="isInvoiceActive(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px] disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="editInvoice(inv); dangerMenuId = null">Edit</button>
                 <button v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px]" @click="createNoteFromHistory(inv, 'CREDIT_NOTE'); dangerMenuId = null">Credit note</button>
                 <button v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px]" @click="createNoteFromHistory(inv, 'DEBIT_NOTE'); dangerMenuId = null">Debit note</button>
-                <button v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px]" @click="togglePaymentHold(inv); dangerMenuId = null">{{ inv.payment_hold ? 'Hold hatao' : 'Hold' }}</button>
+                <button v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px]" @click="togglePaymentHold(inv); dangerMenuId = null">{{ inv.payment_hold ? 'Remove hold' : 'Hold' }}</button>
                 <button v-if="isInvoiceCancelled(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px]" @click="openUncancelModal(inv)">Un-cancel</button>
                 <button v-if="isInvoiceActive(inv) && auth.screenRole === 'owner'" type="button" class="pp-btn pp-btn-danger !py-0.5 text-[11px] disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="cancelInvoice(inv)">Cancel</button>
                 <button v-if="auth.screenRole === 'owner'" type="button" class="pp-btn pp-btn-ghost !py-0.5 text-[11px] text-red-700 disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="openHardDeleteModal(inv)">Hard delete</button>
@@ -2679,7 +2679,7 @@ onMounted(async () => {
               <th class="px-1.5 py-1" :class="salesSort.thClass('date')" @click="salesSort.toggle('date', 'desc')">Date{{ salesSort.indicator('date') }}</th>
               <th class="px-1.5 py-1" :class="salesSort.thClass('grand_total', 'right')" @click="salesSort.toggle('grand_total', 'desc')">Total{{ salesSort.indicator('grand_total') }}</th>
               <th class="px-1.5 py-1" :class="salesSort.thClass('amt_paid', 'right')" @click="salesSort.toggle('amt_paid', 'desc')">Paid{{ salesSort.indicator('amt_paid') }}</th>
-              <th class="px-1.5 py-1" :class="salesSort.thClass('outstanding', 'right')" @click="salesSort.toggle('outstanding', 'desc')">Baqi{{ salesSort.indicator('outstanding') }}</th>
+              <th class="px-1.5 py-1" :class="salesSort.thClass('outstanding', 'right')" @click="salesSort.toggle('outstanding', 'desc')">Due{{ salesSort.indicator('outstanding') }}</th>
               <th class="px-1.5 py-1" :class="salesSort.thClass('pay_status', 'center')" @click="salesSort.toggle('pay_status')">Status{{ salesSort.indicator('pay_status') }}</th>
               <th class="px-1.5 py-1">GST</th>
               <th class="text-right px-1.5 py-1">Actions</th>
@@ -2771,7 +2771,7 @@ onMounted(async () => {
                       <button v-if="isInvoiceActive(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px] disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="editInvoice(inv); dangerMenuId = null">Edit</button>
                       <button v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="createNoteFromHistory(inv, 'CREDIT_NOTE'); dangerMenuId = null">Credit note</button>
                       <button v-if="isInvoiceActive(inv) && isTaxInvoiceDoc(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="createNoteFromHistory(inv, 'DEBIT_NOTE'); dangerMenuId = null">Debit note</button>
-                      <button v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="togglePaymentHold(inv); dangerMenuId = null">{{ inv.payment_hold ? 'Hold hatao' : 'Hold' }}</button>
+                      <button v-if="isInvoiceActive(inv) && !hidesBillReceivable(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="togglePaymentHold(inv); dangerMenuId = null">{{ inv.payment_hold ? 'Remove hold' : 'Hold' }}</button>
                       <button v-if="isInvoiceCancelled(inv)" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="openUncancelModal(inv)">Un-cancel</button>
                       <button v-if="isInvoiceActive(inv) && auth.screenRole === 'owner'" type="button" class="pp-btn pp-btn-danger !py-0.5 !px-1.5 text-[11px] disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="cancelInvoice(inv)">Cancel</button>
                       <button v-if="auth.screenRole === 'owner'" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px] text-red-700 disabled:opacity-40" :disabled="firmStore.isSalesLocked(inv.date)" @click="openHardDeleteModal(inv)">Hard delete</button>
@@ -2791,15 +2791,15 @@ onMounted(async () => {
       <div class="pp-card p-5">
         <h2 class="font-bold text-navy mb-2">🚚 E-Way Bill JSON (NIC Bulk Upload)</h2>
         <p class="text-sm text-slate-500 mb-4">
-          Naya bill: <strong>New Bill → Save Bill + E-Way JSON</strong> (ek bill, ek JSON).
-          Purane bills select karke <strong>Combine JSON</strong> dabao — saari bills ek file.
-          Upload ek baar: <strong>ewaybillgst.gov.in → Generate Bulk</strong> — saare E-Way ek saath nikalenge.
+          New bill: <strong>New Bill → Save Bill + E-Way JSON</strong> (one bill, one JSON).
+          Select older bills and choose <strong>Combine JSON</strong> to put them in one file.
+          Upload once at <strong>ewaybillgst.gov.in → Generate Bulk</strong> to generate all E-Way bills together.
         </p>
         <div class="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-3 mb-4 space-y-1">
-          <div><strong>₹50,000 se kam:</strong> same state aur inter-state dono pe E-Way JSON optional hai. Nayi bill pe tick karo, ya yahan select karke download karo.</div>
-          <div><strong>₹50,000 ya usse zyada:</strong> E-Way zaroori (Required).</div>
-          <div>Combine JSON = selected bills ek file. Galat bill skip ho jayegi, baaki upload ho jayengi.</div>
-          <div>Vehicle, distance, LR bill me bharein — JSON me jayenge.</div>
+          <div><strong>Below ₹50,000:</strong> E-Way JSON is optional for both intra-state and inter-state supplies. Select it on a new bill, or select bills here and download.</div>
+          <div><strong>₹50,000 or more:</strong> E-Way is required.</div>
+          <div>Combine JSON puts the selected bills in one file. Invalid bills are skipped; the rest are included.</div>
+          <div>Enter vehicle, distance, and LR on the bill. They are included in the JSON.</div>
         </div>
         <div class="flex flex-wrap gap-3 items-end mb-4">
           <div>
@@ -2834,7 +2834,7 @@ onMounted(async () => {
             <tbody>
               <tr v-if="!ewayCandidates.length">
                 <td colspan="9" class="text-center text-slate-400 py-10">
-                  Is date range me koi invoice / challan nahi.
+                  No invoice or challan in this date range.
                 </td>
               </tr>
               <tr v-for="b in ewayCandidates" :key="b.id" class="border-t border-slate-100 hover:bg-slate-50">
@@ -2940,12 +2940,12 @@ onMounted(async () => {
             <label class="pp-label">Note (optional)</label>
             <input v-model="payNote" class="pp-input" placeholder="Remark" />
           </div>
-          <p class="text-xs text-slate-600">Poori rakaam ki ek receipt banegi. Kisi bill par nahi kategi. Paid status FIFO se khud dikhega.</p>
+          <p class="text-xs text-slate-600">One receipt is created for the full amount. It is not applied to a single bill. Paid status is shown by FIFO.</p>
         </div>
         <div v-if="payAmount > 0" class="rounded-lg border-2 border-navy/30 bg-sky-50 p-3 space-y-1">
-          <p class="text-xs font-bold uppercase tracking-wide text-navy">Ek receipt</p>
+          <p class="text-xs font-bold uppercase tracking-wide text-navy">One receipt</p>
           <p class="text-sm font-semibold text-slate-800">{{ payInvoice?.party_name }} → ₹{{ n2(payAmount) }}</p>
-          <p class="text-xs text-slate-600">{{ payMode === 'cash' ? 'Cash' : 'Bank' }} · bill par split nahi</p>
+          <p class="text-xs text-slate-600">{{ payMode === 'cash' ? 'Cash' : 'Bank' }} · not split across bills</p>
         </div>
         <div class="flex justify-end gap-2 pt-2 border-t border-slate-200">
           <button @click="showPaymentModal = false" class="pp-btn pp-btn-ghost">Cancel</button>
@@ -2960,9 +2960,9 @@ onMounted(async () => {
         <p :class="gstrBillHistoryLabel(gstHint).inJson ? 'text-emerald-800' : 'text-rose-700'">
           {{ gstrBillHistoryLabel(gstHint).text }}
         </p>
-        <p class="text-slate-700 whitespace-pre-wrap">{{ gstrBillHistoryLabel(gstHint).reason || 'Is bill ki koi rok nahi.' }}</p>
+        <p class="text-slate-700 whitespace-pre-wrap">{{ gstrBillHistoryLabel(gstHint).reason || 'No restriction on this bill.' }}</p>
         <div class="flex justify-end gap-2">
-          <button type="button" class="pp-btn pp-btn-ghost" @click="gstHint = null">Band</button>
+          <button type="button" class="pp-btn pp-btn-ghost" @click="gstHint = null">Close</button>
           <button
             type="button"
             class="pp-btn pp-btn-primary"
@@ -3505,13 +3505,13 @@ onMounted(async () => {
       </h3>
       <p class="text-sm text-slate-600 leading-relaxed">
         <template v-if="dangerModal.mode === 'hard_delete'">
-          Bill <b>{{ dangerModal.inv.bill_no }}</b> history se hide ho jayega.
-          Number reuse nahi hoga; GSTR Table 13 me cancelled count me rahega.
-          Ye undo mushkil hai (Deleted tab se restore, cancelled state preserve).
+          Bill <b>{{ dangerModal.inv.bill_no }}</b> will be hidden from history.
+          The number cannot be reused and will remain in the GSTR Table 13 cancelled count.
+          This is difficult to undo (restore from the Deleted tab; the cancelled state is kept).
         </template>
         <template v-else>
-          Bill <b>{{ dangerModal.inv.bill_no }}</b> wapas active hoga — ledger + stock restore.
-          Sirf jab galti se cancel kiya ho.
+          Bill <b>{{ dangerModal.inv.bill_no }}</b> will become active again, and the ledger and stock will be restored.
+          Use this only if it was cancelled by mistake.
         </template>
       </p>
       <div>

@@ -187,7 +187,7 @@ function withWarnings(message: string, warnings?: string[]): string {
 }
 
 function dirtyPullWarning(localName: SyncTable): string {
-  return `Skipped "${TABLE_MAP[localName]}" — local aur cloud dono badle. Dono copy rakhi: local overwrite nahi, cloud overwrite nahi.`
+  return `Skipped "${TABLE_MAP[localName]}" — both local and cloud changed. Both copies were kept: local was not overwritten, and cloud was not overwritten.`
 }
 
 function runSingleFlightSync(work: () => Promise<string>): Promise<string> {

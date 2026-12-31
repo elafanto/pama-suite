@@ -76,11 +76,11 @@ export function fifoShiftText(before: PartySettlement | undefined, after: PartyS
     if (!next) continue
     const grew = round2(next.remaining - line.remaining)
     const fell = round2(line.remaining - next.remaining)
-    if (grew > 0.5) bits.push(`${line.refNo} par ${inr(grew)} khulega`)
-    if (fell > 0.5) bits.push(`${line.refNo} par ${inr(fell)} aur katega`)
+    if (grew > 0.5) bits.push(`${inr(grew)} will reopen on ${line.refNo}`)
+    if (fell > 0.5) bits.push(`${inr(fell)} more will be applied to ${line.refNo}`)
   }
   const advanceGrew = round2((after?.advance || 0) - (before?.advance || 0))
-  if (advanceGrew > 0.5) bits.push(`${inr(advanceGrew)} advance banega`)
+  if (advanceGrew > 0.5) bits.push(`${inr(advanceGrew)} will become an advance`)
   return bits.slice(0, 4).join('. ')
 }
 

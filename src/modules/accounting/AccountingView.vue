@@ -362,7 +362,7 @@ async function saveVoucher() {
 }
 
 async function removeVoucher(id: string) {
-  if (confirm('Are you sure you want to delete this voucher? Scan file Recycle Bin me jayegi.')) {
+  if (confirm('Are you sure you want to delete this voucher? The scan file will move to the Recycle Bin.')) {
     await accountingStore.deleteVoucherById(id)
     await loadVoucherDocFlags()
     alert('Voucher deleted.')
@@ -378,7 +378,7 @@ const ledgerHealth = computed(() => accountingStore.verifyTrialBalance(reportAsO
 const rebuilding = ref(false)
 const repairing = ref(false)
 async function doRebuildLedger() {
-      if (!confirm('Rebuild ledger from live invoices & purchases?\n\nSale aur purchase voucher dubara bante hain. Purane payment / receipt records delete nahi honge.')) return
+      if (!confirm('Rebuild ledger from live invoices & purchases?\n\nSale and purchase vouchers will be recreated. Existing payment and receipt records will not be deleted.')) return
   rebuilding.value = true
   try {
     const r = await accountingStore.rebuildLedger()
@@ -389,11 +389,11 @@ async function doRebuildLedger() {
 }
 
 async function doRepairPayments() {
-  if (!confirm('Purane bill payment naye method (on account) me save karun?\n\nAmount, date aur bill par likha paid same rahega. Koi payment delete nahi hogi. Jo receipt pehle se hai, uski doosri copy nahi banegi.')) return
+  if (!confirm('Save old bill payments using the on-account method?\n\nAmount, date, and the paid amount on the bill stay the same. No payment will be deleted. A receipt that already exists will not be copied again.')) return
   repairing.value = true
   try {
     const r = await accountingStore.repairMissingPaymentVouchers()
-    alert(`Save ho gaya.\n${r.retagged} purani receipt on-account me rakhi.\n${r.invoices + r.purchases} bill jinke paas voucher nahi tha, unka wahi amount alag receipt bana.\n\nBill ka paid amount nahi badla.`)
+    alert(`Saved.\n${r.retagged} existing receipt(s) kept as on account.\n${r.invoices + r.purchases} bill(s) had no voucher; the same amount was posted as a separate receipt.\n\nThe paid amount on the bill did not change.`)
   } finally {
     repairing.value = false
   }
@@ -527,12 +527,12 @@ const partyOpenAdvances = computed(() => {
 
 async function saveOnAccount() {
   const party = selectedPartyRecord.value
-  if (!party) return alert('Pehle saved party choose karo')
+  if (!party) return alert('Choose a saved party first.')
   const amount = Number(onAcctAmount.value)
-  if (!Number.isFinite(amount) || amount <= 0) return alert('Amount likho')
+  if (!Number.isFinite(amount) || amount <= 0) return alert('Enter an amount.')
   const date = onAcctDate.value || new Date().toISOString().slice(0, 10)
   const later = partyOnAccountVouchers.value.some((voucher) => voucher.date.slice(0, 10) > date)
-  if (later && !confirm('Is date ke baad receipt already hai. Purani date aage ke settled bills ko khiska sakti hai. Phir bhi save karein?')) return
+  if (later && !confirm('A receipt already exists after this date. An earlier date can shift later settled bills. Save anyway?')) return
   onAcctBusy.value = true
   try {
     await accountingStore.postOnAccount({
@@ -555,12 +555,12 @@ async function saveOnAccount() {
 }
 
 async function removeAdvance(id: string) {
-  if (!confirm('Yeh advance hatana hai?\n\nAgar poori payment ki receipt alag se hai, to yeh extra credit hai. Hatane se party ka baaki badhega.')) return
+  if (!confirm('Remove this advance?\n\nIf the full payment already has a separate receipt, this is extra credit. Removing it will increase the party balance.')) return
   try {
     await partyAdvanceStore.reverse(id)
     await accountingStore.load()
   } catch (err: any) {
-    alert(err?.message || 'Advance hatao fail')
+    alert(err?.message || 'Could not remove the advance.')
   }
 }
 
@@ -588,7 +588,7 @@ async function removeOnAccount(id: string) {
   })
   const shift = fifoShiftText(settlementForParty(before, partyId), settlementForParty(after, partyId))
   if (!confirm(
-    `Yeh receipt hatani hai?\n\n${shift || 'Bachi receipts se status khud banega.'}\n\nBill amount nahi badlega.`,
+    `Remove this receipt?\n\n${shift || 'Status will be recalculated from the remaining receipts.'}\n\nThe bill amount will not change.`,
   )) return
   await accountingStore.deleteVoucherById(id)
 }
@@ -653,7 +653,7 @@ function warnOrphanPayments() {
   if (!warnings.length) return
   if (sessionStorage.getItem('pama-orphan-payment-alert')) return
   sessionStorage.setItem('pama-orphan-payment-alert', '1')
-  alert(`${warnings.length} bill(s) have amount paid but no voucher.\n\nRepair Payments se voucher banao.\n\n${warnings.slice(0, 8).join('\n')}`)
+  alert(`${warnings.length} bill(s) have amount paid but no voucher.\n\nUse Repair Payments to create the voucher.\n\n${warnings.slice(0, 8).join('\n')}`)
 }
 
 // Voucher logs filtered computed
@@ -740,13 +740,13 @@ const debtorGapLines = computed(() => {
     || Math.abs(khata - collect) > 0.5
   if (!apart) return []
   const lines: string[] = []
-  if (Math.abs(opening) > 0.5) lines.push(`Sundry Debtors opening ₹${n2(opening)} khata me nahi hai.`)
-  if (advances > 0.5) lines.push(`Open customer advance ₹${n2(advances)} khata me minus hai. Account me tab tak nahi aata jab tak bill par apply na ho.`)
-  if (missingVoucher > 0.5) lines.push(`₹${n2(missingVoucher)} bill par paid hai, voucher nahi. Bill par bacha kam dikhega. Repair Payments se voucher banao.`)
+  if (Math.abs(opening) > 0.5) lines.push(`Sundry Debtors opening ₹${n2(opening)} is not on the party ledger.`)
+  if (advances > 0.5) lines.push(`Open customer advance ₹${n2(advances)} is a credit on the party ledger. It is not posted to the account until applied to a bill.`)
+  if (missingVoucher > 0.5) lines.push(`₹${n2(missingVoucher)} is marked paid on bills but has no voucher. The remaining bill balance will look lower. Use Repair Payments to create the voucher.`)
   const gap = debtorControlGap({ glNet: gl, opening, khataBalance: khata, openAdvances: advances })
-  if (Math.abs(gap) > 0.5) lines.push(`Account aur khata me ₹${n2(gap)} ka farq baaki hai. Manual journal ho sakta hai, ya sale voucher missing. Trial Balance par Rebuild sale/purchase try karo.`)
-  if (Math.abs(khata - collect) > 0.5) lines.push(`Khata balance ₹${n2(khata)}, lene ko ₹${n2(collect)}. Advance bill se zyada ho to balance minus rehta hai aur outstanding 0.`)
-  if (!lines.length) lines.push(`Account ₹${n2(gl)}, khata ₹${n2(khata)}, bill par bacha ₹${n2(actual)}.`)
+  if (Math.abs(gap) > 0.5) lines.push(`The account and the party ledger still differ by ₹${n2(gap)}. This may be a manual journal, or a missing sales voucher. On Trial Balance, try Rebuild sale/purchase.`)
+  if (Math.abs(khata - collect) > 0.5) lines.push(`Party ledger balance ₹${n2(khata)}, to collect ₹${n2(collect)}. If the advance exceeds the bills, the balance stays negative and outstanding is zero.`)
+  if (!lines.length) lines.push(`Account ₹${n2(gl)}, party ledger ₹${n2(khata)}, remaining on bills ₹${n2(actual)}.`)
   return lines
 })
 
@@ -756,10 +756,10 @@ const partyLedgerClosingNote = computed(() => {
   if (balance == null) return ''
   const out = result.totals.outstanding
   if (result.rows.length === 0 && Math.abs(balance) > 0.01) {
-    return 'Is period me entry nahi. Closing purani hai, isliye balance 0 nahi dikhega.'
+    return 'No entries in this period. The closing is carried forward, so the balance will not show as zero.'
   }
   if (Math.abs(balance - out) > 0.5) {
-    return 'Closing har party ka To-date balance hai. Outstanding aaj lene ya dene ka hai, aur 0 se neeche nahi jaata.'
+    return 'Closing is each party’s balance to date. Outstanding is the amount to collect or pay today, and it does not go below zero.'
   }
   return ''
 })
@@ -806,7 +806,7 @@ async function onVoucherScanFile(e: Event) {
     const r = await scanVoucherImage(settingsStore.geminiKey, base64, mime)
     applyVoucherScan(r)
     pendingVoucherScanFile.value = file
-    voucherScanStatus.value = 'Done — fields filled (file bill save par archive hogi)'
+    voucherScanStatus.value = 'Done — fields filled. The file will be archived when the voucher is posted.'
   } catch (err: unknown) {
     pendingVoucherScanFile.value = null
     voucherScanStatus.value = err instanceof Error ? err.message : 'Scan failed'
@@ -922,14 +922,14 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
         <div class="flex items-center justify-between gap-3 border-b pb-2 flex-wrap">
           <div>
             <h3 class="text-base font-bold text-slate-800">Trial Balance Sheet</h3>
-            <p class="text-[11px] text-slate-500">Net balance, Tally ki tarah. Sundry Debtors yahan wahi closing hai jo Ledgers me dikhti hai — gross debit nahi.</p>
+            <p class="text-[11px] text-slate-500">Net balance, as in Tally. Sundry Debtors here is the same closing shown in Ledgers — not the gross debit.</p>
           </div>
           <div class="flex items-center gap-2">
             <span :class="['pp-badge', ledgerHealth.balanced ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700']">
               {{ ledgerHealth.balanced ? '✓ Balanced' : `⚠ Off by ₹${n2(Math.abs(ledgerHealth.diff))}` }}
             </span>
             <button class="pp-btn pp-btn-ghost !py-1.5" :disabled="rebuilding || repairing" @click="doRepairPayments">
-              {{ repairing ? 'Saving…' : 'Purane payment save karo' }}
+              {{ repairing ? 'Saving…' : 'Save old payments' }}
             </button>
             <button class="pp-btn pp-btn-ghost !py-1.5" :disabled="rebuilding || repairing" @click="doRebuildLedger">
               {{ rebuilding ? 'Rebuilding…' : 'Rebuild sale/purchase only' }}
@@ -1132,40 +1132,40 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
         <div class="pp-card p-4">
           <div class="text-xs text-slate-500">Sundry Debtors (account)</div>
           <div class="text-xl font-bold font-mono text-slate-800">₹{{ n2(debtorGl.net) }}</div>
-          <div class="text-[11px] text-slate-400">Ledger closing, opening samet kar</div>
+          <div class="text-[11px] text-slate-400">Ledger closing, including the opening balance</div>
         </div>
         <div class="pp-card p-4">
-          <div class="text-xs text-slate-500">Khata balance</div>
+          <div class="text-xs text-slate-500">Party ledger balance</div>
           <div class="text-xl font-bold font-mono text-slate-800">₹{{ n2(customerBooks.totals.balance) }}</div>
-          <div class="text-[11px] text-slate-400">Saare customers ki closing</div>
+          <div class="text-[11px] text-slate-400">Closing balance of all customers</div>
         </div>
         <div class="pp-card p-4">
-          <div class="text-xs text-slate-500">Actual (bill par bacha)</div>
+          <div class="text-xs text-slate-500">Actual (remaining on bills)</div>
           <div class="text-xl font-bold font-mono text-rose-700">₹{{ n2(billActualTotal) }}</div>
           <div class="text-[11px] text-slate-400">Bill − received − credit note</div>
         </div>
       </div>
 
       <div v-if="debtorGapLines.length" class="rounded border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 space-y-1">
-        <p class="font-bold">Ye teen abhi match nahi kar rahe</p>
+        <p class="font-bold">These three figures do not match</p>
         <p v-for="line in debtorGapLines" :key="line">{{ line }}</p>
       </div>
       <div v-else class="rounded border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
-        Sundry Debtors, khata balance aur bill par bacha match kar rahe hain.
+        Sundry Debtors, the party ledger balance, and the amount remaining on bills match.
       </div>
 
       <p class="text-xs text-slate-500">
-        Bills ₹{{ n2(billMath.billed) }} − Received ₹{{ n2(billMath.received) }} − Credit notes ₹{{ n2(billMath.credits) }} = Bill par bacha ₹{{ n2(billActualTotal) }}.
-        Khata outstanding (lene ko) ₹{{ n2(customerBooks.totals.outstanding) }}.
+        Bills ₹{{ n2(billMath.billed) }} − Received ₹{{ n2(billMath.received) }} − Credit notes ₹{{ n2(billMath.credits) }} = Remaining on bills ₹{{ n2(billActualTotal) }}.
+        Party ledger outstanding (to collect) ₹{{ n2(customerBooks.totals.outstanding) }}.
       </p>
 
       <div class="pp-card p-6 overflow-x-auto">
-        <h2 class="text-md font-semibold text-slate-800 border-b pb-3 mb-4">Customer khata vs lene ko</h2>
+        <h2 class="text-md font-semibold text-slate-800 border-b pb-3 mb-4">Customer ledger vs amount to collect</h2>
         <table class="w-full text-sm">
           <thead>
             <tr class="border-b bg-slate-50 text-xs uppercase text-slate-500">
               <th class="text-left p-3">Customer</th>
-              <th class="text-right p-3">Khata balance</th>
+              <th class="text-right p-3">Ledger balance</th>
               <th class="text-right p-3">To collect</th>
             </tr>
           </thead>
@@ -1184,21 +1184,21 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
             </tr>
           </tfoot>
         </table>
-        <p v-if="!debtorClosings.length" class="py-8 text-center text-slate-400">Koi customer balance nahi</p>
+        <p v-if="!debtorClosings.length" class="py-8 text-center text-slate-400">No customer balances</p>
       </div>
     </div>
 
     <div v-else-if="activeTab === 'partyLedger'" id="party-ledger-print" class="space-y-6">
       <div v-if="partyLedgerResult.warnings.length" class="rounded border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 space-y-1">
-        <p class="font-bold">Voucher nahi hai — yeh paisa credit mat samjho</p>
+        <p class="font-bold">No voucher — do not treat this amount as a credit</p>
         <p v-for="warning in partyLedgerWarningsShown" :key="warning">{{ warning }}</p>
-        <p v-if="partyLedgerWarningsMore" class="font-semibold">aur {{ partyLedgerWarningsMore }}</p>
+        <p v-if="partyLedgerWarningsMore" class="font-semibold">and {{ partyLedgerWarningsMore }} more</p>
       </div>
       <div class="pp-card p-6 space-y-4 print:hidden">
         <div class="flex flex-col gap-2 border-b pb-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 class="text-md font-semibold text-slate-800">Party Ledger</h2>
-            <p class="text-xs text-slate-500">Customer aur vendor invoices/purchases ka running balance, pending aur paid view.</p>
+            <p class="text-xs text-slate-500">Running balance for customer and vendor invoices and purchases, with pending and paid.</p>
           </div>
           <div class="flex flex-wrap gap-2">
             <button class="pp-btn pp-btn-ghost !py-1.5 text-xs" @click="exportPartyLedgerCsv" :disabled="partyLedgerResult.rows.length === 0">
@@ -1305,11 +1305,11 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
         <div v-if="selectedPartyRecord" class="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3 print:hidden">
           <div class="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <div class="text-sm font-semibold text-slate-800">On account — bill se alag</div>
-              <p class="text-xs text-slate-500">Receipt save hote hi balance kam hoga. Hisab sirf dikhata hai, bill ka paid amount nahi badalta.</p>
+              <div class="text-sm font-semibold text-slate-800">On account</div>
+              <p class="text-xs text-slate-500">A saved receipt reduces the balance immediately. Settlement is a report only and does not change the bill.</p>
             </div>
             <button type="button" class="pp-btn pp-btn-primary !py-1.5 text-xs" @click="showHisab = !showHisab">
-              {{ showHisab ? 'Hisab band' : 'Hisab lagao' }}
+              {{ showHisab ? 'Hide settlement' : 'Show settlement' }}
             </button>
           </div>
           <p v-if="partySettlement" class="text-sm font-semibold text-navy">{{ partySettlement.headline }}</p>
@@ -1339,23 +1339,23 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
             </div>
             <div class="flex items-end">
               <button type="button" class="pp-btn pp-btn-primary w-full" :disabled="onAcctBusy" @click="saveOnAccount">
-                {{ onAcctBusy ? 'Saving…' : (onAccountMode === 'customer' ? 'Receipt save' : 'Payment save') }}
+                {{ onAcctBusy ? 'Saving…' : (onAccountMode === 'customer' ? 'Save receipt' : 'Save payment') }}
               </button>
             </div>
           </div>
           <p class="text-[11px] text-slate-500">
-            Yeh {{ onAccountMode === 'customer' ? 'customer receipt' : 'vendor payment' }} hai
-            <span v-if="partyLedgerMode === 'both'"> — Mode Customer ya Vendor chuno agar side galat ho.</span>
-            Sundry Debtors / Creditors isi amount se update hote hain.
+            This is a {{ onAccountMode === 'customer' ? 'customer receipt' : 'vendor payment' }}.
+            <span v-if="partyLedgerMode === 'both'"> Choose Customer or Vendor if the side is wrong.</span>
+            Sundry Debtors and Creditors are updated by this amount.
           </p>
           <div v-if="partyOnAccountVouchers.length || partyOpenAdvances.length" class="space-y-1 text-xs">
             <div v-for="voucher in partyOnAccountVouchers" :key="voucher.id" class="flex items-center justify-between gap-2 rounded bg-white px-2 py-1">
               <span class="truncate">Receipt · {{ voucher.date.slice(0, 10) }} · {{ voucher.voucher_no }} · {{ voucher.narration }}</span>
-              <button type="button" class="shrink-0 font-semibold text-rose-700" @click="removeOnAccount(voucher.id)">Hatao</button>
+              <button type="button" class="shrink-0 font-semibold text-rose-700" @click="removeOnAccount(voucher.id)">Remove</button>
             </div>
             <div v-for="adv in partyOpenAdvances" :key="adv.id" class="flex items-center justify-between gap-2 rounded bg-white px-2 py-1">
               <span class="truncate">Advance · {{ adv.date }} · ₹{{ n2(adv.remaining) }} · {{ adv.narration || 'open advance' }}</span>
-              <button type="button" class="shrink-0 font-semibold text-rose-700" @click="removeAdvance(adv.id)">Hatao</button>
+              <button type="button" class="shrink-0 font-semibold text-rose-700" @click="removeAdvance(adv.id)">Remove</button>
             </div>
           </div>
           <div v-if="showHisab && partySettlement" class="overflow-x-auto rounded bg-white">
@@ -1365,7 +1365,7 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
                   <th class="p-2">Date</th>
                   <th class="p-2">Ref</th>
                   <th class="p-2 text-right">Amount</th>
-                  <th class="p-2 text-right">Abhi baaki</th>
+                  <th class="p-2 text-right">Remaining</th>
                   <th class="p-2">Note</th>
                 </tr>
               </thead>
@@ -1380,15 +1380,15 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
                   </td>
                 </tr>
                 <tr v-if="!partySettlement.lines.length">
-                  <td colspan="5" class="p-3 text-center text-slate-400">Is party par opening ya bill nahi.</td>
+                  <td colspan="5" class="p-3 text-center text-slate-400">No opening balance or bills for this party.</td>
                 </tr>
               </tbody>
             </table>
-            <p v-if="partySettlement.advance > 0.01" class="p-2 text-xs text-emerald-800">Advance ₹{{ n2(partySettlement.advance) }} — bills se zyada receipt.</p>
+            <p v-if="partySettlement.advance > 0.01" class="p-2 text-xs text-emerald-800">Advance ₹{{ n2(partySettlement.advance) }} — receipts exceed the bills.</p>
           </div>
         </div>
         <p v-else-if="selectedPartyLedgerOption" class="text-xs text-amber-800 print:hidden">
-          Yeh naam sirf bill par hai. Parties me save karo, tab on-account receipt banega. Purana payment waise hi rahega.
+          This name is only on a bill. Save it in Parties before creating an on-account receipt. Existing payments will stay as they are.
         </p>
 
         <div class="overflow-x-auto">
@@ -1430,7 +1430,7 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
                     type="button"
                     class="mt-1 block w-full text-[11px] font-semibold text-rose-700"
                     @click="removeAdvance(row.docId)"
-                  >Hatao</button>
+                  >Remove</button>
                 </td>
               </tr>
               <tr v-if="partyLedgerResult.rows.length === 0">
@@ -1770,7 +1770,7 @@ watch(() => firmStore.activeFirmId, () => { loadVoucherDocFlags() })
           </label>
           <p v-if="voucherScanStatus" class="text-xs mt-2 text-slate-500">{{ voucherScanStatus }}</p>
           <p v-if="pendingVoucherScanFile" class="text-xs mt-2 text-emerald-700">
-            📎 {{ pendingVoucherScanFile.name }} — post par auto-compress + Supabase par archive hogi
+            📎 {{ pendingVoucherScanFile.name }} — compressed and archived to Supabase when posted
           </p>
         </div>
         <div class="grid grid-cols-2 gap-4">

@@ -99,7 +99,7 @@ async function runMatch() {
     })
 
     if (useGemini.value && hasGeminiKey.value) {
-      statusMsg.value = 'Rule match done — Gemini se refine ho raha hai…'
+      statusMsg.value = 'Rule match complete — refining with Gemini…'
       result = await geminiEnhanceBankMatches({
         apiKey: settingsStore.geminiKey,
         suggestions: result,
@@ -109,7 +109,7 @@ async function runMatch() {
         onProgress: (msg) => { statusMsg.value = msg },
       })
     } else if (useGemini.value && !hasGeminiKey.value) {
-      statusMsg.value = 'Gemini key nahi — Settings me save karo (rule-based match only)'
+      statusMsg.value = 'No Gemini key. Save one in Settings (rule-based match only).'
     }
 
     suggestions.value = result
@@ -145,12 +145,12 @@ async function confirmSelected() {
   const advanceRows = suggestions.value.filter((r) =>
     !r.ignored && !r.alreadyDone && r.selectedIds.includes('__ADVANCE__'),
   )
-  if (!paymentRows.length && !advanceRows.length) return alert('Koi selected match nahi')
+  if (!paymentRows.length && !advanceRows.length) return alert('No match selected.')
 
   const parts: string[] = []
   if (paymentRows.length) parts.push(`${paymentRows.length} payment`)
   if (advanceRows.length) parts.push(`${advanceRows.length} advance`)
-  const ok = confirm(`${parts.join(' + ')} confirm karein?`)
+  const ok = confirm(`Confirm ${parts.join(' + ')}?`)
   if (!ok) return
   busy.value = true
   let okCount = 0
@@ -187,7 +187,7 @@ async function confirmSelected() {
         : partyStore.list.find((p) => !p.is_deleted && p.name.toLowerCase() === partyName.toLowerCase())
       const resolvedName = party?.name || partyName
       if (!resolvedName) {
-        alert(`Advance line ${row.line.date} ₹${n2(row.line.amount)}: party name missing — Gemini/party hint chahiye`)
+        alert(`Advance line ${row.line.date} ₹${n2(row.line.amount)}: party name is missing. A Gemini or party hint is required.`)
         continue
       }
 
@@ -242,17 +242,17 @@ function resetAll() {
     <div v-if="step === 'upload'" class="pp-card p-6 space-y-3">
       <label class="pp-label">Upload bank statement (CSV / XLSX)</label>
       <input type="file" accept=".csv,.xlsx,.xls" class="pp-input" :disabled="busy" @change="onFilePicked" />
-        <p class="text-xs text-slate-500">Pehli sheet use hogi. Column mapping next step me confirm karna.</p>
+        <p class="text-xs text-slate-500">The first sheet will be used. Confirm the column mapping in the next step.</p>
         <p v-if="hasGeminiKey" class="text-xs text-teal-700">Gemini key saved — smart match available after column map.</p>
-        <p v-else class="text-xs text-amber-700">Settings → Gemini key save karo for AI-assisted bill matching.</p>
+        <p v-else class="text-xs text-amber-700">Save a Gemini key under Settings for AI-assisted bill matching.</p>
     </div>
 
     <div v-else-if="step === 'map' && preview" class="pp-card p-6 space-y-4">
       <div class="text-sm text-slate-600">
         Sheet: <b>{{ preview.sheetName }}</b> · File: {{ file?.name }}
         <span class="block text-xs text-slate-500 mt-1">
-          Header row {{ preview.headerRowIndex + 1 }} detect hui ·
-          <b>{{ preview.totalDataRows }}</b> data rows (neeche sirf preview ke 8 rows)
+          Header row {{ preview.headerRowIndex + 1 }} detected ·
+          <b>{{ preview.totalDataRows }}</b> data rows (only 8 preview rows shown below)
         </span>
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -329,7 +329,7 @@ function resetAll() {
       </div>
       <label class="flex items-center gap-2 text-sm text-slate-600">
         <input v-model="useGemini" type="checkbox" class="rounded" :disabled="!hasGeminiKey" />
-        <span>🤖 Gemini: party name + bill match (narration se party pehle)</span>
+        <span>Gemini: match party name and bill (party is read from the narration first)</span>
       </label>
       <button type="button" class="pp-btn pp-btn-primary" :disabled="busy" @click="runMatch">
         {{ busy ? 'Matching…' : 'Parse &amp; Match' }}
@@ -339,10 +339,10 @@ function resetAll() {
     <div v-else-if="step === 'review'" class="space-y-4">
       <div class="pp-card p-3 space-y-2">
         <div class="flex gap-2 overflow-x-auto">
-          <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'open' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'open'">Khula</button>
-          <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'matched' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'matched'">Chuna</button>
-          <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'ignored' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'ignored'">Chhoda</button>
-          <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'all' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'all'">Sab</button>
+          <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'open' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'open'">Open</button>
+          <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'matched' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'matched'">Selected</button>
+          <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'ignored' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'ignored'">Ignored</button>
+          <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'all' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'all'">All</button>
         </div>
         <p v-if="statusMsg" class="text-xs text-slate-500">{{ statusMsg }}</p>
         <button
@@ -372,7 +372,7 @@ function resetAll() {
           <p class="text-xs text-slate-600 break-words">{{ row.line.narration || '—' }}</p>
           <p v-if="row.line.utr" class="font-mono text-[10px] text-slate-400">{{ row.line.utr }}</p>
           <p v-if="row.geminiPartyName" class="text-[11px] font-semibold text-indigo-700">Party: {{ row.geminiPartyName }}</p>
-          <div v-if="row.alreadyDone" class="text-xs text-emerald-700">Pehle se match ho chuka</div>
+          <div v-if="row.alreadyDone" class="text-xs text-emerald-700">Already matched</div>
           <div v-else-if="row.matchKind === 'advance'" class="text-xs text-violet-700">
             <label class="flex items-start gap-2">
               <input
@@ -382,10 +382,10 @@ function resetAll() {
                 :disabled="row.ignored || row.alreadyDone || !(row.geminiPartyName || row.line.partyHint)"
                 @change="toggleCandidate(row, '__ADVANCE__')"
               />
-              <span>Advance likho{{ row.geminiPartyName || row.line.partyHint ? ` (${row.geminiPartyName || row.line.partyHint})` : '' }}</span>
+              <span>Record advance{{ row.geminiPartyName || row.line.partyHint ? ` (${row.geminiPartyName || row.line.partyHint})` : '' }}</span>
             </label>
           </div>
-          <div v-else-if="!row.candidates.length" class="text-xs text-slate-400">Koi bill nahi mili</div>
+          <div v-else-if="!row.candidates.length" class="text-xs text-slate-400">No bill found</div>
           <label
             v-for="c in row.candidates"
             :key="c.id"
@@ -398,7 +398,7 @@ function resetAll() {
               :disabled="row.ignored || row.alreadyDone"
               @change="toggleCandidate(row, c.id)"
             />
-            <span>{{ c.refNo }} · {{ c.partyName }} · baqi ₹{{ n2(c.outstanding) }}</span>
+            <span>{{ c.refNo }} · {{ c.partyName }} · outstanding ₹{{ n2(c.outstanding) }}</span>
           </label>
           <div class="flex items-center justify-between gap-2">
             <span class="text-[11px] uppercase text-slate-500">{{ matchKindLabel(row.matchKind) }}</span>
@@ -407,10 +407,10 @@ function resetAll() {
               type="button"
               class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs"
               @click="toggleIgnore(row)"
-            >{{ row.ignored ? 'Wapas' : 'Chhodo' }}</button>
+            >{{ row.ignored ? 'Restore' : 'Ignore' }}</button>
           </div>
         </article>
-        <p v-if="!visibleRows.length" class="text-center text-sm text-slate-400 py-6">Is filter me koi line nahi.</p>
+        <p v-if="!visibleRows.length" class="text-center text-sm text-slate-400 py-6">No lines in this filter.</p>
       </div>
 
       <div class="hidden lg:block pp-card overflow-x-auto">
@@ -446,7 +446,7 @@ function resetAll() {
               <td class="p-3">
                 <div v-if="row.alreadyDone" class="text-xs text-emerald-700">Already reconciled</div>
                 <div v-else-if="row.matchKind === 'advance'" class="text-xs text-violet-700 space-y-1">
-                  <div>Advance — bill pe auto-match nahi</div>
+                  <div>Advance — not auto-matched to a bill</div>
                   <label class="flex items-center gap-2">
                     <input
                       type="checkbox"
@@ -454,7 +454,7 @@ function resetAll() {
                       :disabled="row.ignored || row.alreadyDone || !(row.geminiPartyName || row.line.partyHint)"
                       @change="toggleCandidate(row, '__ADVANCE__')"
                     />
-                    <span>Party advance record karo{{ row.geminiPartyName || row.line.partyHint ? ` (${row.geminiPartyName || row.line.partyHint})` : ' — party name chahiye' }}</span>
+                    <span>Record party advance{{ row.geminiPartyName || row.line.partyHint ? ` (${row.geminiPartyName || row.line.partyHint})` : ' — party name required' }}</span>
                   </label>
                 </div>
                 <div v-else-if="!row.candidates.length" class="text-xs text-slate-400">No match</div>
@@ -514,7 +514,7 @@ function resetAll() {
               </td>
             </tr>
             <tr v-if="!visibleRows.length">
-              <td colspan="7" class="p-8 text-center text-slate-400">Is filter me koi line nahi.</td>
+              <td colspan="7" class="p-8 text-center text-slate-400">No lines in this filter.</td>
             </tr>
           </tbody>
         </table>

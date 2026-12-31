@@ -412,16 +412,16 @@ function clearAllStaffOnDay(day: string) {
 <template>
   <div ref="rootEl" class="space-y-3">
     <p class="text-xs text-slate-600 bg-sky-50 border border-sky-200 rounded-lg px-3 py-2">
-      <strong>{{ payTypeLabel }} — keyboard feed:</strong> Duty → Tab → OT → Tab = next day (auto-save).
-      Working day pe <strong>A</strong> = Absent. Sunday/Holiday pe sirf <strong>OT</strong> (normal duty nahi).
-      Blank = unmarked (0 pay). Sunday/Holiday pe OT = rest pay + OT.
+      <strong>{{ payTypeLabel }} — keyboard entry:</strong> Duty → Tab → OT → Tab = next day (auto-save).
+      On a working day, <strong>A</strong> = Absent. On Sunday or a holiday, enter <strong>OT only</strong> (no normal duty).
+      Blank = unmarked (0 pay). OT on Sunday or a holiday = rest pay + OT.
     </p>
 
     <div v-if="showClearDayTools && editable" class="pp-card p-3 flex flex-wrap items-end gap-2">
       <div class="min-w-[140px]">
-        <label class="pp-label">Clear date — sab staff</label>
+        <label class="pp-label">Clear date — all staff</label>
         <select v-model="clearDayPick" class="pp-input">
-          <option value="">Din choose…</option>
+          <option value="">Choose a day…</option>
           <option v-for="d in dayCols" :key="'clr-' + payType + d" :value="d">
             {{ Number(d) }}{{ isSunday(year, month, d) ? ' (Sun)' : '' }}
           </option>
@@ -433,12 +433,12 @@ function clearAllStaffOnDay(day: string) {
         :disabled="!clearDayPick"
         @click="clearAllStaffOnDay(clearDayPick); clearDayPick = ''"
       >
-        ✕ Us din sab clear
+        ✕ Clear all staff that day
       </button>
     </div>
 
     <div v-if="!groupStaff.length" class="pp-card p-6 text-center text-slate-400">
-      Is month me {{ payTypeLabel.toLowerCase() }} staff nahi.
+      No {{ payTypeLabel.toLowerCase() }} staff this month.
     </div>
 
     <template v-else>
@@ -504,7 +504,7 @@ function clearAllStaffOnDay(day: string) {
                       v-if="editable && showClearDayTools"
                       type="button"
                       class="text-[10px] text-rose-600 hover:underline ml-1"
-                      title="Is din sab staff clear"
+                      title="Clear all staff this day"
                       @click="clearAllStaffOnDay(d)"
                     >
                       ✕all
@@ -521,7 +521,7 @@ function clearAllStaffOnDay(day: string) {
                     inputmode="text"
                     class="pp-input !py-1.5 !text-sm font-mono w-full"
                     placeholder="h / A"
-                    :title="`Normal duty 0–${feedDayHours}. Usse zyada OT box me. A = Absent`"
+                    :title="`Normal duty 0–${feedDayHours}. Enter extra hours in OT. A = Absent`"
                     @keydown="onDutyKeydown(d, $event); onDutyKeydownShiftTab(d, $event)"
                     @blur="commitStaffHours"
                   />
@@ -556,7 +556,7 @@ function clearAllStaffOnDay(day: string) {
                   <template v-else-if="isOtOnlyDay(d)">{{ isSunday(year, month, d) ? 'Sunday' : 'Holiday' }} — OT only</template>
                   <template v-else-if="/^a$/i.test(cellText(draft[d]?.duty))">Absent</template>
                   <template v-else-if="cellText(draft[d]?.duty) === ''">Unmarked</template>
-                  <template v-else-if="Number(cellText(draft[d]?.duty)) > feedDayHours">{{ feedDayHours }}h tak normal — extra OT me</template>
+                  <template v-else-if="Number(cellText(draft[d]?.duty)) > feedDayHours">{{ feedDayHours }}h is normal — extra goes to OT</template>
                   <template v-else-if="Number(cellText(draft[d]?.duty)) < feedDayHours">{{ feedDayHours - Number(cellText(draft[d]?.duty)) }}h off</template>
                   <template v-else>Full {{ feedDayHours }}h</template>
                 </td>

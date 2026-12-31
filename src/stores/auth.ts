@@ -43,7 +43,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function applySupabaseKeys(url: string, anon: string): Promise<boolean> {
     if (!url.trim() || !anon.trim()) {
-      error.value = 'URL aur anon key dono bhari honi chahiye'
+      error.value = 'Both the URL and the anon key are required'
       return false
     }
     try {
@@ -56,7 +56,7 @@ export const useAuthStore = defineStore('auth', () => {
       await init()
       return isSupabaseConfigured()
     } catch (err: any) {
-      error.value = err?.message || 'Supabase keys save nahi ho paaye'
+      error.value = err?.message || 'Could not save the Supabase keys'
       return false
     }
   }
@@ -66,18 +66,18 @@ export const useAuthStore = defineStore('auth', () => {
     configVersion.value
     if (!isSupabaseConfigured()) {
       if (isHostedDeploy()) {
-        return 'Supabase connect nahi hai.\n\nOption A (recommended): Neeche Settings me URL + anon key paste karein → Save & Connect.\n\nOption B: Vercel → Environment Variables → VITE_SUPABASE_URL + VITE_SUPABASE_ANON_KEY → Redeploy.'
+        return 'Supabase is not connected.\n\nOption A (recommended): Paste the URL and anon key in Settings below → Save & Connect.\n\nOption B: Vercel → Environment Variables → VITE_SUPABASE_URL + VITE_SUPABASE_ANON_KEY → Redeploy.'
       }
-      return 'Supabase connect nahi hai.\n\nOption A: Neeche URL + anon key paste karein → Save & Connect.\n\nOption B: .env.local me keys → npm run dev restart.'
+      return 'Supabase is not connected.\n\nOption A: Paste the URL and anon key below → Save & Connect.\n\nOption B: Add the keys in .env.local → restart npm run dev.'
     }
     if (!user.value) {
       return 'Sign in required for cloud sync.\n\nGo to Login (/login) and sign in with your Supabase account.'
     }
     if (!orgId.value) {
       if (orgSetupError.value) {
-        return `Organization setup failed:\n\n${orgSetupError.value}\n\nFix: Supabase → SQL Editor → run migrations 003 through 007 in order\n\nPhir Settings me "Setup Organization" dabayein.`
+        return `Organization setup failed:\n\n${orgSetupError.value}\n\nFix: Supabase → SQL Editor → run migrations 003 through 007 in order\n\nThen click "Setup Organization" in Settings.`
       }
-      return 'Organization not ready yet.\n\nSettings → Cloud Sync → "Setup Organization" dabayein.\n\nAgar error aaye to Supabase SQL migrations 003 through 007 run karein (see SETUP.md).'
+      return 'Organization not ready yet.\n\nSettings → Cloud Sync → click "Setup Organization".\n\nIf an error appears, run Supabase SQL migrations 003 through 007 (see SETUP.md).'
     }
     return null
   })
@@ -189,7 +189,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function ensureOrgSetup(): Promise<boolean> {
     if (!user.value) {
-      error.value = 'Pehle login karein'
+      error.value = 'Sign in first'
       return false
     }
     loading.value = true
@@ -205,7 +205,7 @@ export const useAuthStore = defineStore('auth', () => {
     statusMessage.value = ''
     const sb = getSupabase()
     if (!sb) {
-      error.value = 'Pehle Settings → Cloud Sync me Supabase URL + anon key save karein (Save & Connect).'
+      error.value = 'Save the Supabase URL and anon key in Settings → Cloud Sync first (Save & Connect).'
       return false
     }
     loading.value = true
@@ -219,7 +219,7 @@ export const useAuthStore = defineStore('auth', () => {
         await loadOrg()
         return true
       }
-      error.value = 'Sign in complete nahi hua. Email/password check karein ya email confirmation pending ho sakti hai.'
+      error.value = 'Sign-in did not complete. Check the email and password, or confirm that email verification is still pending.'
       statusMessage.value = 'Sign in incomplete'
       return false
     } finally {
@@ -232,7 +232,7 @@ export const useAuthStore = defineStore('auth', () => {
     statusMessage.value = ''
     const sb = getSupabase()
     if (!sb) {
-      error.value = 'Pehle Settings → Cloud Sync me Supabase URL + anon key save karein (Save & Connect).'
+      error.value = 'Save the Supabase URL and anon key in Settings → Cloud Sync first (Save & Connect).'
       return false
     }
     loading.value = true
@@ -240,7 +240,7 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       const { error: err } = await sb.auth.signUp({ email, password })
       if (err) { error.value = err.message; statusMessage.value = 'Sign up failed'; return false }
-      statusMessage.value = 'Account created. Email confirm karke sign in karein.'
+      statusMessage.value = 'Account created. Confirm the email, then sign in.'
       return true
     } finally {
       loading.value = false
@@ -270,14 +270,14 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function setMemberRole(email: string, next: AppRole): Promise<string> {
     const sb = getSupabase()
-    if (!sb) return 'Pehle cloud connect karein'
+    if (!sb) return 'Connect to the cloud first'
     const { data, error: err } = await sb.rpc('set_org_member_role', {
       member_email: email.trim(),
       new_role: next,
     })
     if (err) return err.message
     await loadMembers()
-    return `Role save ho gaya: ${data || next}`
+    return `Role saved: ${data || next}`
   }
 
   async function loadMembers() {

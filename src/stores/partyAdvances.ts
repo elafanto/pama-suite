@@ -44,7 +44,7 @@ export const usePartyAdvanceStore = defineStore('partyAdvances', () => {
     const firmId = firm.activeFirmId
     if (!firmId) throw new Error('Active firm required')
     const amount = round2(input.amount)
-    if (amount <= 0) throw new Error('Advance amount 0 se zyada hona chahiye')
+    if (amount <= 0) throw new Error('Advance amount must be greater than 0')
     if (!input.party_name.trim()) throw new Error('Party name required')
 
     const rec = await repo.create({
@@ -80,9 +80,9 @@ export const usePartyAdvanceStore = defineStore('partyAdvances', () => {
 
   async function reverse(id: string) {
     const existing = await repo.get(id)
-    if (!existing || existing.is_deleted) throw new Error('Advance nahi mili')
+    if (!existing || existing.is_deleted) throw new Error('Advance was not found')
     if ((existing.applications || []).length) {
-      throw new Error('Is advance pe bill apply ho chuka hai — pehle un bills se payment clear karein / advance reverse nahi ho sakta')
+      throw new Error('This advance is already applied to bills — clear those payments first. The advance cannot be reversed.')
     }
     await reversePartyAdvanceVoucher(id)
     await repo.update(id, {
@@ -115,14 +115,14 @@ export const usePartyAdvanceStore = defineStore('partyAdvances', () => {
 
     if (opts.billKind === 'invoice') {
       const bill = await db.invoices.get(opts.billId)
-      if (!bill || bill.is_deleted) throw new Error('Invoice nahi mili')
+      if (!bill || bill.is_deleted) throw new Error('Invoice was not found')
       const outstanding = round2(Math.max(0, bill.grand_total - (bill.amt_paid || 0)))
       const toApply = round2(Math.min(want, outstanding))
       if (toApply <= 0.01) return 0
 
       const open = openPartyAdvances(list.value, bill.party_id, bill.party_name, 'in')
       const slices = allocateAdvanceFifo(open, toApply)
-      if (!slices.length) throw new Error('Is party pe koi open customer advance nahi')
+      if (!slices.length) throw new Error('This party has no open customer advance')
 
       let applied = 0
       for (const slice of slices) {
@@ -171,14 +171,14 @@ export const usePartyAdvanceStore = defineStore('partyAdvances', () => {
     }
 
     const pur = await db.purchases.get(opts.billId)
-    if (!pur || pur.is_deleted) throw new Error('Purchase nahi mili')
+    if (!pur || pur.is_deleted) throw new Error('Purchase was not found')
     const outstanding = round2(Math.max(0, pur.grand_total - (pur.amt_paid || 0)))
     const toApply = round2(Math.min(want, outstanding))
     if (toApply <= 0.01) return 0
 
     const open = openPartyAdvances(list.value, pur.supplier_id, pur.supplier_name, 'out')
     const slices = allocateAdvanceFifo(open, toApply)
-    if (!slices.length) throw new Error('Is supplier pe koi open vendor advance nahi')
+    if (!slices.length) throw new Error('This supplier has no open vendor advance')
 
     let applied = 0
     for (const slice of slices) {

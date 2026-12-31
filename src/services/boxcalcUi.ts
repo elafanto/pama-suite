@@ -264,7 +264,7 @@ export function computePlainSheetWeight(form: BoxCalcForm) {
   const lengthMm = dimsMM.length
   const widthMm = dimsMM.width
   if (!lengthMm || !widthMm || lengthMm <= 0 || widthMm <= 0) {
-    return { error: 'Sheet length aur width positive hona chahiye' } as const
+    return { error: 'Sheet length and width must be positive' } as const
   }
 
   const areaM2 = (lengthMm * widthMm) / 1_000_000
@@ -385,7 +385,7 @@ export function generateJobNumber(): string {
 export function getCureStatus(jobCard: BoxCalcJobCard | undefined): CureStatus {
   const jc = jobCard
   if (!jc?.pastingTime) {
-    return { status: 'not_started', message: 'पेस्टिंग अभी शुरू नहीं', color: 'gray', percent: 0 }
+    return { status: 'not_started', message: 'Pasting has not started', color: 'gray', percent: 0 }
   }
   const pasted = new Date(jc.pastingTime)
   const cureMs = (jc.cureDurationHours || 24) * 3600 * 1000
@@ -397,7 +397,7 @@ export function getCureStatus(jobCard: BoxCalcJobCard | undefined): CureStatus {
   if (now >= ready) {
     return {
       status: 'ready',
-      message: '✅ Cure पूरा — Next stage के लिए तैयार',
+      message: '✅ Cure complete — ready for the next stage',
       color: 'green',
       percent: 100,
       readyAt: ready.toLocaleString('en-IN'),
@@ -406,7 +406,7 @@ export function getCureStatus(jobCard: BoxCalcJobCard | undefined): CureStatus {
   const remainHr = Math.ceil((ready.getTime() - now.getTime()) / 3600000)
   return {
     status: 'curing',
-    message: `🟡 Cure में... ${remainHr} घंटे बाकी`,
+    message: `🟡 Curing… ${remainHr} h remaining`,
     color: 'yellow',
     percent: percent.toFixed(0),
     readyAt: ready.toLocaleString('en-IN'),
@@ -433,7 +433,7 @@ export function defaultJobCard(companyName = 'My Box Plant'): BoxCalcJobCard {
     customerAddress: '',
     orderDate: '',
     deliveryDate: '',
-    priority: 'सामान्य',
+    priority: 'Normal',
     bundleSize: 25,
     pastingTime: '',
     cureDurationHours: 24,
@@ -613,7 +613,7 @@ export function getSheetDiagramSVG(results: any): string {
   if (!r || !r.sheet || !r.machineSetup || !r.sheet.length || !r.sheet.width) {
     return `<div class="text-center py-8 text-slate-400 text-sm">
               <div class="text-4xl mb-2">📋</div>
-              <p>Calculate karne ke baad diagram dikhega</p>
+              <p>The diagram appears after you calculate</p>
             </div>`
   }
 

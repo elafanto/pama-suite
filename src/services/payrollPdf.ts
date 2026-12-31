@@ -275,8 +275,8 @@ function addPayslipPage(
   pdf.setTextColor(100)
   pdf.text(
     line.grant_paid_offs === false
-      ? 'Sun/Hol rest pay OFF is staff ke liye — rest din Paid h / Day Rs me nahi. TOTAL = Gross earned.'
-      : 'Sun/Hol = Sunday ya Holiday. TOTAL Paid h / Day Rs = salary Gross earned se match.',
+      ? 'Sun/Hol rest pay is OFF for this staff — rest days are excluded from Paid h / Day Rs. TOTAL = gross earned.'
+      : 'Sun/Hol = Sunday or holiday. TOTAL Paid h / Day Rs matches gross earned.',
     L,
     y,
   )
@@ -316,7 +316,7 @@ function addPayslipPage(
   if (!dayRows.length) {
     y = ensureSpace(pdf, y, 10, bottom, drawContinuingHeader)
     pdf.setFont('helvetica', 'italic').setFontSize(8)
-    pdf.text('Is month me koi din mark nahi.', L, y)
+    pdf.text('No days are marked this month.', L, y)
     y += 6
   } else {
     y = drawTableHeader(y)

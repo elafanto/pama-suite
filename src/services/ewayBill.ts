@@ -22,7 +22,7 @@ export interface EwayEligibility {
 export function getEwayEligibility(invoice: Pick<Invoice, 'doc_type' | 'grand_total' | 'gst_type' | 'is_deleted' | 'cancelled_at'>): EwayEligibility {
   const dt = String(invoice.doc_type || 'INVOICE').toUpperCase()
   if (dt !== 'INVOICE' && dt !== 'DELIVERY_CHALLAN') {
-    return { show: false, autoSelect: false, level: 'none', reason: 'Sirf Tax Invoice / Delivery Challan ke liye E-Way JSON' }
+    return { show: false, autoSelect: false, level: 'none', reason: 'E-Way JSON is only for tax invoices and delivery challans' }
   }
   if (invoice.is_deleted || invoice.cancelled_at) {
     return { show: false, autoSelect: false, level: 'none', reason: '' }
@@ -37,14 +37,14 @@ export function getEwayEligibility(invoice: Pick<Invoice, 'doc_type' | 'grand_to
         show: true,
         autoSelect: true,
         level: 'required',
-        reason: 'Inter-state — ₹50,000+ par E-Way zaroori',
+        reason: 'Inter-state — E-Way is required at ₹50,000 or above',
       }
     }
     return {
       show: true,
       autoSelect: false,
       level: 'suggested',
-      reason: 'Inter-state — ₹50,000 se kam. E-Way tabhi banega jab aap tick karo.',
+      reason: 'Inter-state — below ₹50,000. E-Way is generated only if you select it.',
     }
   }
 
@@ -53,7 +53,7 @@ export function getEwayEligibility(invoice: Pick<Invoice, 'doc_type' | 'grand_to
       show: true,
       autoSelect: true,
       level: 'required',
-      reason: 'Same state — ₹50,000+ par E-Way zaroori',
+      reason: 'Same state — E-Way is required at ₹50,000 or above',
     }
   }
 
@@ -61,7 +61,7 @@ export function getEwayEligibility(invoice: Pick<Invoice, 'doc_type' | 'grand_to
     show: true,
     autoSelect: false,
     level: 'suggested',
-    reason: '₹50,000 se kam — E-Way optional. History me 🚚 ya E-Way tab se JSON le sakte ho.',
+    reason: 'Below ₹50,000 — E-Way is optional. Download JSON from History (🚚) or the E-Way tab.',
   }
 }
 
@@ -198,45 +198,45 @@ function ewayToParties(inv: Invoice, partyLookup?: PartyLookup) {
 
 export function validateEwayInvoice(inv: Invoice, firm: Firm, partyLookup?: PartyLookup): string[] {
   const errors: string[] = []
-  if (!isGstinValid(firm.gst)) errors.push('Firm GSTIN valid nahi hai')
-  if (!firm.addr?.trim()) errors.push('Firm address missing hai')
-  if (!firmPlace(firm)) errors.push('Firm city/place missing hai (Settings → City ya address me city likhein)')
-  if (!validPin(firm.pin)) errors.push('Firm PIN 6 digit hona chahiye')
+  if (!isGstinValid(firm.gst)) errors.push('Firm GSTIN is not valid')
+  if (!firm.addr?.trim()) errors.push('Firm address is missing')
+  if (!firmPlace(firm)) errors.push('Firm city/place is missing (Settings → City, or include the city in the address)')
+  if (!validPin(firm.pin)) errors.push('Firm PIN must be 6 digits')
   const firmState = parseInt(firm.state || getStateCode(firm.gst) || '', 10)
-  if (!firmState) errors.push('Firm state code missing hai')
+  if (!firmState) errors.push('Firm state code is missing')
 
-  if (!(inv.vehicle || '').trim()) errors.push(`${inv.bill_no}: vehicle number missing hai`)
+  if (!(inv.vehicle || '').trim()) errors.push(`${inv.bill_no}: vehicle number is missing`)
 
   const to = ewayToParties(inv, partyLookup)
   const cust = partyDetails(inv, partyLookup)
 
   if (!to.toAddr1?.trim()) {
-    errors.push(`${inv.bill_no}: ${to.hasShip ? 'consignee' : 'buyer'} address missing hai`)
+    errors.push(`${inv.bill_no}: ${to.hasShip ? 'consignee' : 'buyer'} address is missing`)
   }
   if (!to.toPlace?.trim()) {
-    errors.push(`${inv.bill_no}: ${to.hasShip ? 'consignee' : 'buyer'} city/place missing hai`)
+    errors.push(`${inv.bill_no}: ${to.hasShip ? 'consignee' : 'buyer'} city/place is missing`)
   }
   if (!validPin(to.toPincode)) {
-    errors.push(`${inv.bill_no}: ${to.hasShip ? 'consignee' : 'buyer'} PIN 6 digit hona chahiye`)
+    errors.push(`${inv.bill_no}: ${to.hasShip ? 'consignee' : 'buyer'} PIN must be 6 digits`)
   }
   if (!to.toStateCode) {
-    errors.push(`${inv.bill_no}: buyer state code missing hai (GSTIN ya party master)`)
+    errors.push(`${inv.bill_no}: buyer state code is missing (GSTIN or party master)`)
   }
   if (!to.actualToStateCode) {
-    errors.push(`${inv.bill_no}: ${to.hasShip ? 'consignee' : 'buyer'} state code missing hai`)
+    errors.push(`${inv.bill_no}: ${to.hasShip ? 'consignee' : 'buyer'} state code is missing`)
   }
   if (!to.hasShip && cust.gst) {
     const gstState = parseStateCode(cust.gst)
     if (gstState && cust.state && parseStateCode(cust.state) && parseStateCode(cust.state) !== gstState) {
       errors.push(
-        `${inv.bill_no}: party state (${cust.state}) GSTIN state (${gstState}) se match nahi — Uttarakhand = 05, UP = 09`,
+        `${inv.bill_no}: party state (${cust.state}) GSTIN state (${gstState}) does not match the GSTIN state — Uttarakhand = 05, UP = 09`,
       )
     }
   }
 
   for (const [idx, item] of (inv.items || []).entries()) {
     const gst = Number(item.gst)
-    if (!Number.isFinite(gst)) errors.push(`${inv.bill_no}: line ${idx + 1} GST invalid hai`)
+    if (!Number.isFinite(gst)) errors.push(`${inv.bill_no}: line ${idx + 1} GST is invalid`)
   }
   return errors
 }
@@ -348,13 +348,13 @@ function ewayFileStamp() {
 }
 
 export function downloadEwayJson(invoices: Invoice[], firm: Firm, partyLookup?: PartyLookup) {
-  if (!invoices.length) throw new Error('Koi bill select nahi')
-  if (!firm) throw new Error('Active firm set karein')
+  if (!invoices.length) throw new Error('No bill selected')
+  if (!firm) throw new Error('Set an active firm')
   const errors = invoices.flatMap((inv) => validateEwayInvoice(inv, firm, partyLookup))
   if (errors.length) throw new Error(errors.slice(0, 8).join('\n'))
 
   const json = buildEwayJson(invoices, firm, partyLookup)
-  if (!json.billLists.length) throw new Error('Valid bills nahi mili')
+  if (!json.billLists.length) throw new Error('No valid bills found')
 
   saveEwayFile(json, `EWayBill_${ewayFileStamp()}.json`)
   return json.billLists.length
@@ -366,14 +366,14 @@ export function downloadCombinedEwayJson(
   firm: Firm,
   partyLookup?: PartyLookup,
 ): { count: number; skipped: string[] } {
-  if (!invoices.length) throw new Error('Koi bill select nahi')
-  if (!firm) throw new Error('Active firm set karein')
+  if (!invoices.length) throw new Error('No bill selected')
+  if (!firm) throw new Error('Set an active firm')
 
   const valid: Invoice[] = []
   const skipped: string[] = []
   for (const inv of invoices) {
     if (!getEwayEligibility(inv).show) {
-      skipped.push(`${inv.bill_no}: is document par E-Way nahi banta`)
+      skipped.push(`${inv.bill_no}: E-Way does not apply to this document`)
       continue
     }
     const errs = validateEwayInvoice(inv, firm, partyLookup)
@@ -383,7 +383,7 @@ export function downloadCombinedEwayJson(
     }
     valid.push(inv)
   }
-  if (!valid.length) throw new Error(skipped.slice(0, 8).join('\n') || 'Koi valid bill nahi')
+  if (!valid.length) throw new Error(skipped.slice(0, 8).join('\n') || 'No valid bill')
 
   const json = buildEwayJson(valid, firm, partyLookup)
   saveEwayFile(json, `EWayBill_Combined_${ewayFileStamp()}.json`)

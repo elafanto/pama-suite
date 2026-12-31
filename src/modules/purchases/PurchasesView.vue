@@ -538,13 +538,13 @@ function clearDuplicateExtraSelection() {
 async function deleteSelectedDuplicatePurchases() {
   const ids = [...selectedDuplicateIds.value]
   if (!ids.length) {
-    alert('Delete ke liye kam se kam 1 duplicate bill select karo.')
+    alert('Select at least one duplicate bill to delete.')
     return
   }
   if (!confirm(
-    `${ids.length} duplicate purchase bill(s) delete honge.\n`
-    + `Oldest bill har group me rahega.\n`
-    + `Party ledger / stock reverse hoga. Continue?`,
+    `${ids.length} duplicate purchase bill(s) will be deleted.\n`
+    + `The oldest bill in each group will be kept.\n`
+    + `The party ledger and stock will be reversed. Continue?`,
   )) return
 
   duplicateDeleteBusy.value = true
@@ -760,19 +760,19 @@ async function savePurchase() {
   }
   const badReel = validItems.find(it => getLineKind(it) === 'reel' && (!it.deckle_size?.trim() || !it.gsm?.trim() || !it.bf?.trim() || !(it.reel_weight || it.qty) || normalizeReelCount(it.reel_count) <= 0))
   if (badReel) {
-    alert('Paper reel line me Paper Type, Deckle, GSM, BF, Reel Weight aur No. of Reels required hai. Save ke baad custom reel number confirm karna hoga.')
+    alert('A paper reel line requires Paper Type, Deckle, GSM, BF, Reel Weight, and No. of Reels. After save, confirm the custom reel number.')
     return
   }
   const badConsumable = validItems.find(it => getLineKind(it) === 'consumable' && !it.consumable_type)
   if (badConsumable) {
-    alert('Consumable stock line me Gum, Ink, Stitching Wire ya Strapping type select karo.')
+    alert('Select Gum, Ink, Stitching Wire, or Strapping on the consumable stock line.')
     return
   }
   const badInk = validItems.find(
     (it) => getLineKind(it) === 'consumable' && it.consumable_type === 'ink' && !normalizeInkColor(it.ink_color),
   )
   if (badInk) {
-    alert('Ink consumable line me ink color bharo (Black / Cyan / Red…).')
+    alert('Enter the ink color on the ink line (Black / Cyan / Red…).')
     return
   }
 
@@ -914,10 +914,10 @@ async function submitReelStockConfirm() {
   if (!reelConfirmPurchaseId.value) return
   const rows = reelConfirmRows.value
   if (rows.some((r) => !String(r.reel_no || '').trim())) {
-    return alert('Har reel ka custom reel number bharo')
+    return alert('Enter a custom reel number for every reel.')
   }
   if (rows.some((r) => !(Number(r.opening_weight) > 0))) {
-    return alert('Har reel ka weight 0 se zyada hona chahiye')
+    return alert('Every reel weight must be greater than zero.')
   }
   const dupList = findDuplicateReelNosInList(rows.map((r) => r.reel_no))
   if (dupList.length) {
@@ -939,7 +939,7 @@ async function submitReelStockConfirm() {
     showReelConfirmModal.value = false
     reelConfirmPurchaseId.value = null
     reelConfirmRows.value = []
-    alert(`${result.count} reel(s) Paper Reels stock me add ho gaye.`)
+    alert(`${result.count} reel(s) added to Paper Reels stock.`)
     const pending = pendingConsumablePurchase.value
     pendingConsumablePurchase.value = null
     if (pending) await openConsumableStockConfirm(pending)
@@ -983,11 +983,11 @@ async function submitConsumableStockConfirm() {
   if (!consumableConfirmPurchaseId.value) return
   const rows = consumableConfirmRows.value
   if (rows.some((r) => !(Number(r.packs ?? r.qty) > 0 || Number(r.weight) > 0))) {
-    return alert('Har consumable me bags/rolls ya weight 0 se zyada hona chahiye')
+    return alert('Every consumable must have bags, rolls, or weight greater than zero.')
   }
   const missingInk = rows.find((r) => r.stock_type === 'ink' && !normalizeInkColor(r.ink_color))
   if (missingInk) {
-    return alert('Ink lot me ink color required hai')
+    return alert('Ink color is required on the ink lot.')
   }
   consumableConfirmBusy.value = true
   try {
@@ -1011,7 +1011,7 @@ async function submitConsumableStockConfirm() {
       { replaceExisting: consumableConfirmReplace.value },
     )
     closeConsumableConfirmModal()
-    alert(`${result.count} consumable line(s) stock me add ho gaye.`)
+    alert(`${result.count} consumable line(s) added to stock.`)
   } catch (err: any) {
     alert(err?.message || 'Consumable stock confirm failed')
   } finally {
@@ -1024,7 +1024,7 @@ async function saveBulkPurchases() {
     r.supplier_name.trim() && r.bill_no.trim() && r.item_name.trim() && r.qty > 0 && r.rate > 0,
   )
   if (validRows.length === 0) {
-    alert('At least one complete purchase bill row add karo.')
+    alert('Add at least one complete purchase bill row.')
     return
   }
 
@@ -1214,10 +1214,10 @@ async function saveScannedBills() {
         bill._matchStatus === 'new' && !isSaveableScannedBill(bill),
       ).length
       alert(skipped
-        ? 'Save karne ke liye koi naya bill nahi hai. Already saved / duplicate bills hatao ya edit karo.'
+        ? 'There is no new bill to save. Remove or edit bills that are already saved or duplicated.'
         : incompleteNew
-          ? 'Naye bills incomplete hain — supplier, bill no aur kam se kam 1 item chahiye.'
-          : 'Scan se koi complete bill extract nahi hua.')
+          ? 'New bills are incomplete. A supplier, bill number, and at least one item are required.'
+          : 'The scan did not extract a complete bill.')
       return
     }
     const duplicateBill = bills.find((bill, idx) =>
@@ -1226,7 +1226,7 @@ async function saveScannedBills() {
       ) !== idx,
     )
     if (duplicateBill) {
-      alert(`Scanned bills me duplicate bill found: ${duplicateBill.supplierName} / ${duplicateBill.billNo}`)
+      alert(`Duplicate bill found in the scan: ${duplicateBill.supplierName} / ${duplicateBill.billNo}`)
       return
     }
 
@@ -1328,7 +1328,7 @@ async function showDocInfo(pur: Purchase) {
 }
 
 async function deletePurchase(pur: Purchase) {
-  if (confirm(`Delete purchase bill ${pur.bill_no}? Ledger/stock reverse hoga; scan file Recycle Bin me jayegi.`)) {
+  if (confirm(`Delete purchase bill ${pur.bill_no}? The ledger and stock will be reversed. The scan file will move to the Recycle Bin.`)) {
     try {
       await purchaseStore.remove(pur.id)
       delete purchaseHasDoc.value[pur.id]
@@ -1413,8 +1413,8 @@ const payPreview = computed(() => {
 async function clearPurchasePayment(pur: Purchase) {
   if ((pur.amt_paid || 0) <= 0) return
   const ok = confirm(
-    `Purchase ${pur.bill_no} ki latest payment reverse karein?\n\n`
-    + 'Sirf us ek voucher ki amount bills se kategi. Baaki payments rahengi.',
+    `Reverse the latest payment on purchase ${pur.bill_no}?\n\n`
+    + 'Only that voucher amount will be removed from the bills. Other payments will remain.',
   )
   if (!ok) return
   try {
@@ -1600,15 +1600,15 @@ function closeCorrectionMode() {
 
 async function moveSelectedPurchases() {
   if (selectedPurchaseIds.value.length === 0) {
-    alert('Move karne ke liye at least one purchase bill select karo.')
+    alert('Select at least one purchase bill to move.')
     return
   }
   if (!correctionTargetFirmId.value || correctionTargetFirmId.value === firmStore.activeFirmId) {
-    alert('Correct target firm select karo.')
+    alert('Select the correct target firm.')
     return
   }
   if (correctionConfirmText.value.trim().toUpperCase() !== 'MOVE') {
-    alert('Confirmation box me MOVE type karo.')
+    alert('Type MOVE in the confirmation box.')
     return
   }
 
@@ -1690,7 +1690,7 @@ onMounted(async () => {
         <AiScanPanel @scanned="applyScan" @scan-failed="onScanFailed" />
         <input ref="attachFileInput" type="file" accept="image/*,application/pdf" class="sr-only" :disabled="attachBusy" @change="onAttachFile" />
         <p v-if="pendingScanFile" class="text-xs text-emerald-700 -mt-2 mb-2">
-          📎 {{ pendingScanFile.name }} — bill save par auto-compress + Supabase par archive hogi
+          📎 {{ pendingScanFile.name }} — the bill will be compressed and archived to Supabase on save
         </p>
         <div class="pp-card p-6 space-y-4">
           <h2 class="text-md font-semibold text-slate-800 border-b pb-2 mb-4">Supplier & Document Details</h2>
@@ -1734,7 +1734,7 @@ onMounted(async () => {
                 :class="duplicateVendorBill ? 'border-rose-400' : ''"
               />
               <p v-if="duplicateVendorBill" class="mt-1 text-xs font-semibold text-rose-700">
-                Yeh bill pehle se hai — {{ duplicateVendorBill.supplier_name }} / {{ duplicateVendorBill.bill_no }}
+                This bill is already saved — {{ duplicateVendorBill.supplier_name }} / {{ duplicateVendorBill.bill_no }}
               </p>
             </div>
             <div>
@@ -1851,7 +1851,7 @@ onMounted(async () => {
                         </select>
                       </div>
                       <div class="md:col-span-3 flex items-end">
-                        <p class="text-xs text-slate-600">Expense lines stock/reel/capital me nahi jate — sirf purchase bill aur accounts me record hote hain (building material, electricity connection, etc.).</p>
+                        <p class="text-xs text-slate-600">Expense lines are not posted to stock, reels, or capital. They are recorded only on the purchase bill and in accounts (building material, electricity connection, and similar).</p>
                       </div>
                     </div>
                   </td>
@@ -1870,7 +1870,7 @@ onMounted(async () => {
                         <input v-model="item.asset_tag" class="pp-input" placeholder="e.g. M/C-01, vehicle no." />
                       </div>
                       <div class="md:col-span-2 flex items-end">
-                        <p class="text-xs text-violet-800">Capital goods consume nahi hote — alag Capital Assets list me dikhenge, consumable inventory me nahi.</p>
+                        <p class="text-xs text-violet-800">Capital goods are not consumed. They appear on the Capital Assets list, not in consumable inventory.</p>
                       </div>
                     </div>
                   </td>
@@ -1985,8 +1985,8 @@ onMounted(async () => {
           <div>
             <label class="pp-label">Payment</label>
             <p class="text-sm text-slate-600">
-              Bill save hone pe paisa nahi katega. Payment sirf history ke Record Payment se.
-              <span v-if="editingId"> Is bill pe abhi paid: ₹{{ n2(form.amt_paid || 0) }} ({{ form.pay_status }}).</span>
+              Saving the bill does not record a payment. Record payment from history using Record Payment.
+              <span v-if="editingId"> Paid on this bill: ₹{{ n2(form.amt_paid || 0) }} ({{ form.pay_status }}).</span>
             </p>
           </div>
 
@@ -2007,9 +2007,9 @@ onMounted(async () => {
           <label class="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 cursor-pointer">
             <input v-model="form.update_stock" type="checkbox" class="mt-0.5 rounded" />
             <span class="text-sm text-slate-700">
-              <strong>Stock / inventory update karo</strong>
+              <strong>Update stock</strong>
               <span class="block text-xs text-slate-500 mt-0.5">
-                Tick karo tab hi item qty, paper reels aur consumables stock me jayega. Bina tick ke sirf accounting bill save hogi.
+                Item quantity, paper reels, and consumables are posted to stock only when this is selected. Otherwise only the accounting bill is saved.
               </span>
             </span>
           </label>
@@ -2031,7 +2031,7 @@ onMounted(async () => {
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b pb-4">
         <div>
           <h2 class="text-md font-semibold text-slate-800">Multiple Purchase Bills</h2>
-          <p class="text-xs text-slate-500">Ek ya multiple PDF/image me purchase invoices upload karo, review karo, phir sab ek sath save karo.</p>
+          <p class="text-xs text-slate-500">Upload one or more purchase invoices as PDF or image, review them, then save them together.</p>
         </div>
         <div class="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
           <button @click="addBulkRow()" class="pp-btn pp-btn-ghost w-full sm:w-auto">➕ Add Bill Row</button>
@@ -2043,9 +2043,9 @@ onMounted(async () => {
         <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div class="min-w-0">
             <p class="text-sm font-semibold text-navy">AI Multi-Bill Scan</p>
-            <p class="text-xs text-slate-500">Ek popup me multiple PDF ya image files select kar sakte ho. Har file me ek ya multiple bills ho sakte hain.</p>
+            <p class="text-xs text-slate-500">You can select multiple PDF or image files in one dialog. Each file may contain one or more bills.</p>
             <p class="text-xs text-slate-400">Large PDFs (4+ pages or 4MB+) scan page-by-page — 20–30 page file ~15–20 min. Max 20MB / 50 pages.</p>
-            <p class="text-xs text-slate-400">Mobile file picker agar multiple select restrict kare, phir bhi upload button yahin se use karo.</p>
+            <p class="text-xs text-slate-400">If the mobile file picker limits multiple selection, use this upload button again.</p>
           </div>
           <label class="pp-btn pp-btn-primary w-full cursor-pointer text-center sm:w-auto">
             {{ bulkScanLoading ? 'Scanning bills...' : 'Upload Purchase Bills' }}
@@ -2371,7 +2371,7 @@ onMounted(async () => {
         </div>
         <div>
           <label class="pp-label">Payment</label>
-          <p class="text-sm text-slate-600 pt-2">Bulk bill unpaid save hogi. Paisa Record Payment se.</p>
+          <p class="text-sm text-slate-600 pt-2">Bulk bills are saved as unpaid. Record payment under Record Payment.</p>
         </div>
         <div class="flex items-end justify-end">
           <button @click="saveBulkPurchases()" class="pp-btn pp-btn-primary w-full md:w-auto">Save All Bills</button>
@@ -2391,7 +2391,7 @@ onMounted(async () => {
       <div class="border-b pb-4">
         <div>
           <h2 class="text-md font-semibold text-slate-800">Bill Logs / Purchase Logs</h2>
-          <p class="text-xs text-slate-500">Purchases &gt; Bill Logs me wrong-firm purchase bills ko safely correct kar sakte ho.</p>
+          <p class="text-xs text-slate-500">In Purchases, then Bill Logs, you can move purchase bills that were saved under the wrong firm.</p>
         </div>
       </div>
 
@@ -2406,7 +2406,7 @@ onMounted(async () => {
               <span class="pp-badge bg-white text-amber-800">{{ duplicatePurchaseExtraCount }} extra</span>
             </div>
             <p class="text-xs text-amber-900">
-              Same supplier + bill number multiple times saved hain. Extra copies delete karo — party ledger automatically reverse / update ho jayega.
+              The same supplier and bill number were saved more than once. Delete the extra copies. The party ledger will be reversed and updated.
             </p>
           </div>
           <button
@@ -2427,7 +2427,7 @@ onMounted(async () => {
               <span class="pp-badge bg-white text-blue-700">{{ selectedPurchaseIds.length }} selected</span>
             </div>
             <p class="text-xs text-blue-800">
-              Wrong firm me saved bills ko select karke correct firm me move karo. Move mode start hote hi table me checkboxes dikhengi.
+              Select bills saved under the wrong firm and move them to the correct firm. Checkboxes appear in the table when move mode starts.
             </p>
           </div>
           <button
@@ -2449,8 +2449,8 @@ onMounted(async () => {
       </div>
 
       <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:flex-wrap">
-        <button type="button" class="pp-btn !text-xs" :class="purchaseHistoryIsMonth ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="showThisMonthPurchases">Is mahine</button>
-        <button type="button" class="pp-btn !text-xs" :class="purchaseHistoryIsAll ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="showAllPurchases">Saari</button>
+        <button type="button" class="pp-btn !text-xs" :class="purchaseHistoryIsMonth ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="showThisMonthPurchases">This month</button>
+        <button type="button" class="pp-btn !text-xs" :class="purchaseHistoryIsAll ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="showAllPurchases">All</button>
         <input
           v-model="search"
           class="pp-input sm:w-64"
@@ -2509,7 +2509,7 @@ onMounted(async () => {
               <option value="">Select target firm</option>
               <option v-for="firm in availableTargetFirms" :key="firm.id" :value="firm.id">{{ firm.name }}</option>
             </select>
-            <p v-if="availableTargetFirms.length === 0" class="mt-1 text-xs text-amber-700">Move ke liye Settings me dusri firm add karo.</p>
+            <p v-if="availableTargetFirms.length === 0" class="mt-1 text-xs text-amber-700">Add another firm in Settings before moving bills.</p>
           </div>
           <div>
             <label class="pp-label">Type MOVE *</label>
@@ -2543,7 +2543,7 @@ onMounted(async () => {
       </div>
 
       <div class="lg:hidden space-y-2">
-        <div v-if="filteredPurchases.length === 0" class="pp-card p-6 text-center text-sm text-slate-400">Koi purchase nahi.</div>
+        <div v-if="filteredPurchases.length === 0" class="pp-card p-6 text-center text-sm text-slate-400">No purchases.</div>
         <div
           v-for="pur in filteredPurchases"
           :key="pur.id"
@@ -2591,7 +2591,7 @@ onMounted(async () => {
                 <button v-if="purchaseHasDoc[pur.id]" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="showDocInfo(pur)">Info</button>
                 <button v-if="purchaseHasDoc[pur.id]" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="downloadEntityDocument('purchase', pur.id)">Download</button>
                 <button v-if="purchaseHasDoc[pur.id]" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="shareEntityDocumentWhatsApp('purchase', pur.id)">WhatsApp</button>
-                <button v-if="(pur.amt_paid || 0) > 0" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px] text-rose-700" @click="clearPurchasePayment(pur)">Payment hatao</button>
+                <button v-if="(pur.amt_paid || 0) > 0" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px] text-rose-700" @click="clearPurchasePayment(pur)">Remove payment</button>
                 <button type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="editPurchase(pur)">Edit</button>
                 <button v-if="auth.screenRole === 'owner'" type="button" class="pp-btn pp-btn-danger !py-0.5 !px-1.5 text-[11px]" @click="deletePurchase(pur)">Delete</button>
               </div>
@@ -2609,14 +2609,14 @@ onMounted(async () => {
               <th class="px-1.5 py-1" :class="purchaseSort.thClass('supplier_name')" @click="purchaseSort.toggle('supplier_name')">Supplier{{ purchaseSort.indicator('supplier_name') }}</th>
               <th class="px-1.5 py-1" :class="purchaseSort.thClass('date')" @click="purchaseSort.toggle('date', 'desc')">Date{{ purchaseSort.indicator('date') }}</th>
               <th class="px-1.5 py-1 text-right" :class="purchaseSort.thClass('grand_total', 'right')" @click="purchaseSort.toggle('grand_total', 'desc')">Total{{ purchaseSort.indicator('grand_total') }}</th>
-              <th class="px-1.5 py-1 text-right">Baqi</th>
+              <th class="px-1.5 py-1 text-right">Due</th>
               <th class="px-1.5 py-1 text-center" :class="purchaseSort.thClass('pay_status', 'center')" @click="purchaseSort.toggle('pay_status')">Status{{ purchaseSort.indicator('pay_status') }}</th>
               <th class="px-1.5 py-1 text-right">Actions</th>
             </tr>
           </thead>
           <tbody>
             <tr v-if="filteredPurchases.length === 0">
-              <td :colspan="correctionMode ? 8 : 7" class="py-8 text-center text-slate-400">Koi purchase nahi.</td>
+              <td :colspan="correctionMode ? 8 : 7" class="py-8 text-center text-slate-400">No purchases.</td>
             </tr>
             <template v-for="pur in filteredPurchases" :key="pur.id">
               <tr
@@ -2657,7 +2657,7 @@ onMounted(async () => {
                         <button v-if="purchaseHasDoc[pur.id]" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="showDocInfo(pur)">Info</button>
                         <button v-if="purchaseHasDoc[pur.id]" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="downloadEntityDocument('purchase', pur.id)">Download</button>
                         <button v-if="purchaseHasDoc[pur.id]" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="shareEntityDocumentWhatsApp('purchase', pur.id)">WhatsApp</button>
-                        <button v-if="(pur.amt_paid || 0) > 0" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px] text-rose-700" @click="clearPurchasePayment(pur)">Payment hatao</button>
+                        <button v-if="(pur.amt_paid || 0) > 0" type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px] text-rose-700" @click="clearPurchasePayment(pur)">Remove payment</button>
                         <button type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-1.5 text-[11px]" @click="editPurchase(pur)">Edit</button>
                         <button v-if="auth.screenRole === 'owner'" type="button" class="pp-btn pp-btn-danger !py-0.5 !px-1.5 text-[11px]" @click="deletePurchase(pur)">Delete</button>
                       </div>
@@ -2679,8 +2679,8 @@ onMounted(async () => {
     >
       <div class="space-y-4">
         <p class="text-sm text-slate-600">
-          Har group me <strong>oldest</strong> bill keep hoga. Extra copies select karke delete karo —
-          purchase ledger + payment voucher reverse honge, party outstanding update ho jayega.
+          The <strong>oldest</strong> bill in each group is kept. Select the extra copies and delete them.
+          The purchase ledger and payment voucher will be reversed, and the party outstanding will be updated.
         </p>
         <div class="flex flex-wrap gap-2">
           <button type="button" class="pp-btn pp-btn-ghost text-xs" :disabled="duplicateDeleteBusy" @click="selectAllDuplicateExtras">
@@ -2691,7 +2691,7 @@ onMounted(async () => {
           </button>
         </div>
         <div v-if="!duplicatePurchaseGroups.length" class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-4 text-sm text-slate-500">
-          Ab koi duplicate nahi bacha.
+          No duplicates remain.
         </div>
         <div v-else class="max-h-[50vh] space-y-3 overflow-y-auto pr-1">
           <div
@@ -2770,42 +2770,42 @@ onMounted(async () => {
           <input type="number" v-model.number="payAmount" class="pp-input" placeholder="0.00" />
         </div>
         <div class="grid grid-cols-2 gap-2">
-          <button type="button" class="pp-btn !text-xs" :class="payAllocMode === 'primary_only' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="payAllocMode = 'primary_only'">Sirf is bill pe</button>
-          <button type="button" class="pp-btn !text-xs" :class="payAllocMode === 'fifo' || payAllocMode === 'primary_then_fifo' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="payAllocMode = 'fifo'">Purani bills pe</button>
+          <button type="button" class="pp-btn !text-xs" :class="payAllocMode === 'primary_only' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="payAllocMode = 'primary_only'">This bill only</button>
+          <button type="button" class="pp-btn !text-xs" :class="payAllocMode === 'fifo' || payAllocMode === 'primary_then_fifo' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="payAllocMode = 'fifo'">Older bills</button>
         </div>
         <button type="button" class="text-xs font-semibold text-accent underline text-left" @click="payMore = !payMore">
-          {{ payMore ? 'Aur options band' : 'Aur options' }}
+          {{ payMore ? 'Hide more options' : 'More options' }}
         </button>
         <div v-if="payMore" class="space-y-3">
           <div>
-            <label class="pp-label">Purani bills ka tareeka</label>
+            <label class="pp-label">Allocation method</label>
             <select v-model="payAllocMode" class="pp-input" :disabled="payWriteOff">
-              <option value="fifo">Sabse purani pehle</option>
-              <option value="primary_then_fifo">Pehle yeh bill, phir purani</option>
-              <option value="primary_only">Sirf is bill pe</option>
+              <option value="fifo">Oldest first</option>
+              <option value="primary_then_fifo">This bill first, then older bills</option>
+              <option value="primary_only">This bill only</option>
             </select>
           </div>
           <label v-if="payOpenAdvance > 0.01" class="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 cursor-pointer">
             <input v-model="payApplyAdvance" type="checkbox" class="mt-0.5 rounded" />
             <span class="text-xs text-emerald-900">
-              <strong>Pehle open advance apply karo</strong>
-              <span class="block mt-0.5">FIFO se vendor advance use hoga; baaki amount bank payment banega.</span>
+              <strong>Apply open advance first</strong>
+              <span class="block mt-0.5">Open vendor advance is applied by FIFO. The balance is recorded as a bank payment.</span>
             </span>
           </label>
           <div v-if="payPreview.excess > 0.01 && !payWriteOff">
             <label class="pp-label">Excess amount</label>
             <select v-model="payExcessAction" class="pp-input">
               <option value="advance">Save as vendor advance</option>
-              <option value="ignore">Ignore (sirf bills pe apply)</option>
-              <option value="block">Block — amount kam karo</option>
+              <option value="ignore">Ignore (apply to bills only)</option>
+              <option value="block">Block — reduce the amount</option>
             </select>
           </div>
           <div class="p-3 bg-amber-50 border border-amber-200 rounded-lg space-y-2">
             <label class="flex items-start gap-2 cursor-pointer">
               <input type="checkbox" v-model="payWriteOff" id="write-off-chk" class="mt-0.5 rounded text-accent" />
               <span>
-                <span class="text-xs font-bold text-amber-800">Short payment — bill PAID close karo</span>
-                <span class="block text-[11px] text-amber-700 mt-0.5">Kam paisa diya lekin bill clear dikhana hai.</span>
+                <span class="text-xs font-bold text-amber-800">Short payment — mark the bill as paid</span>
+                <span class="block text-[11px] text-amber-700 mt-0.5">A smaller amount was paid, but the bill should show as cleared.</span>
               </span>
             </label>
             <div v-if="payWriteOff">
@@ -2823,7 +2823,7 @@ onMounted(async () => {
           </div>
         </div>
         <div v-if="payAmount > 0" class="rounded-lg border border-navy/20 bg-sky-50 p-3 space-y-1">
-          <p class="text-[11px] font-bold uppercase tracking-wide text-navy">Save se pehle yeh lagega</p>
+          <p class="text-[11px] font-bold uppercase tracking-wide text-navy">Applied on save</p>
           <p v-if="payAdvanceSlice > 0.01" class="text-xs text-slate-800">
             {{ payPurchase?.bill_no }} → ₹{{ n2(payAdvanceSlice) }} (advance)
           </p>
@@ -2831,7 +2831,7 @@ onMounted(async () => {
             {{ row.billNo }} → ₹{{ n2(row.amount) }}
           </p>
           <p v-if="!payPreview.allocations.length && payAdvanceSlice <= 0.01" class="text-xs text-slate-700">
-            abhi kisi bill par nahi lagega
+            Nothing will be applied to a bill yet
           </p>
           <p v-if="payPreview.excess > 0.01" class="text-xs text-amber-800">Excess ₹{{ n2(payPreview.excess) }}</p>
         </div>
@@ -2849,12 +2849,12 @@ onMounted(async () => {
     >
       <div class="space-y-4">
         <p class="text-sm text-slate-600">
-          Purchase save ho chuki hai. Stock me daalne se pehle har reel ka
-          <strong>custom reel number</strong> confirm / edit karein.
+          The purchase is saved. Before posting to stock, confirm each reel’s
+          <strong>custom reel number</strong>.
           Mill: <span class="font-semibold">{{ reelConfirmMill }}</span>
         </p>
         <p v-if="reelConfirmReplace" class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded p-2">
-          Is bill ki pehli reel stock replace hogi (sirf jab consumption history na ho).
+          Existing reel stock for this bill will be replaced, but only if there is no consumption history.
         </p>
         <div class="overflow-x-auto max-h-[50vh]">
           <table class="w-full text-sm min-w-[720px]">
@@ -2920,10 +2920,10 @@ onMounted(async () => {
     >
       <div class="space-y-4">
         <p class="text-sm text-slate-600">
-          Purchase save ho chuki hai. Gum / ink / wire / strapping lots me daalne se pehle pack size × bags confirm karein.
+          The purchase is saved. Confirm pack size and number of bags before posting gum, ink, wire, or strapping lots to stock.
         </p>
         <p v-if="consumableConfirmReplace" class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded p-2">
-          Is bill ki pehli consumable stock replace hogi.
+          Existing consumable stock for this bill will be replaced.
         </p>
         <div class="overflow-x-auto max-h-[50vh]">
           <table class="w-full text-sm min-w-[720px]">
@@ -2967,7 +2967,7 @@ onMounted(async () => {
                   <input v-model.number="row.weight" type="number" min="0" step="0.001" class="pp-input !py-1 text-right" />
                 </td>
                 <td class="p-2">
-                  <input v-model="row.remark" class="pp-input !py-1" placeholder="For party / order" title="Kis party ya order ke liye ye reel" />
+                  <input v-model="row.remark" class="pp-input !py-1" placeholder="For party / order" title="Party or order this lot is for" />
                 </td>
               </tr>
             </tbody>

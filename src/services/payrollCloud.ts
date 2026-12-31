@@ -3,7 +3,7 @@ import { applyImportedPayrollBackup, collectPayrollBackup } from '@/services/pay
 import { getSupabase } from '@/services/supabase'
 import { useAuthStore } from '@/stores/auth'
 
-const MIGRATION_HINT = 'Supabase me migration 012_payroll_cloud_backup.sql run karein (org_settings.payroll_backup).'
+const MIGRATION_HINT = 'Run Supabase migration 012_payroll_cloud_backup.sql (org_settings.payroll_backup).'
 
 /** Push staff + advances + attendance/salary runs to org_settings (extra online backup). */
 export async function pushPayrollToCloud(): Promise<{ ok: boolean; error?: string }> {

@@ -382,7 +382,7 @@ export const usePayrollStore = defineStore('payroll', () => {
     const firm = useFirmStore()
     const existing = await advanceRepo.get(id)
     if (!existing) return { error: 'Advance not found' }
-    if (existing.applied_period) return { error: 'Adjusted advance edit nahi ho sakta' }
+    if (existing.applied_period) return { error: 'An adjusted advance cannot be edited' }
 
     const amount = patch.amount !== undefined ? Math.max(0, Number(patch.amount) || 0) : existing.amount
     if (amount <= 0) return { error: 'Amount required' }
@@ -406,7 +406,7 @@ export const usePayrollStore = defineStore('payroll', () => {
     const firm = useFirmStore()
     const existing = await advanceRepo.get(id)
     if (!existing) return { error: 'Advance not found' }
-    if (existing.applied_period) return { error: 'Adjusted advance delete nahi ho sakta' }
+    if (existing.applied_period) return { error: 'An adjusted advance cannot be deleted' }
 
     await advanceRepo.remove(id)
     await logActivity(firm.activeFirmId, 'delete', 'staff_advance', id, `Advance removed — ${existing.staff_name}`)
@@ -591,7 +591,7 @@ export const usePayrollStore = defineStore('payroll', () => {
 
     const existingLine = run.lines.find((l) => l.staff_id === staffId)
     if (existingLine && lineHasRecordedPayment(existingLine) && patch.day_hours) {
-      return { error: 'Is staff ki salary paid hai — pehle Unlock pay karein, phir attendance change karein.' }
+      return { error: "This staff member's salary is paid — unlock pay first, then change attendance." }
     }
 
     const lines = run.lines
@@ -681,8 +681,8 @@ export const usePayrollStore = defineStore('payroll', () => {
     const run = await ensureRun(period)
     if (run.status === 'paid') return { error: 'Month already paid' }
     const { advanceFrom, advanceTo } = opts
-    if (!advanceFrom?.trim() || !advanceTo?.trim()) return { error: 'Advance from / to select karein' }
-    if (advanceFrom > advanceTo) return { error: 'Advance from, to se pehle honi chahiye' }
+    if (!advanceFrom?.trim() || !advanceTo?.trim()) return { error: 'Select the advance from and to dates' }
+    if (advanceFrom > advanceTo) return { error: 'Advance from date must be before the to date' }
 
     await runRepo.update(run.id, { advance_from: advanceFrom, advance_to: advanceTo })
     await load()
@@ -721,7 +721,7 @@ export const usePayrollStore = defineStore('payroll', () => {
     const line = run.lines.find((l) => l.staff_id === staffId)
     if (!line) return { error: 'Staff line not found' }
     if (!lineHasRecordedPayment(line) && line.pay_status !== 'paid') {
-      return { error: 'Is staff ki koi payment record nahi hai' }
+      return { error: 'This staff member has no payment record' }
     }
 
     const lines = run.lines.map((l) => {
@@ -750,15 +750,15 @@ export const usePayrollStore = defineStore('payroll', () => {
 
   async function resetAdvanceAdjustments(salaryPeriod: string) {
     const firm = useFirmStore()
-    if (!salaryPeriod?.trim()) return { error: 'Month select karein' }
+    if (!salaryPeriod?.trim()) return { error: 'Select a month' }
 
     const run = await getRunForPeriod(salaryPeriod)
-    if (run?.status === 'paid') return { error: 'Is month ki salary paid hai — reset nahi ho sakta' }
+    if (run?.status === 'paid') return { error: "This month's salary is paid — it cannot be reset" }
 
     const toReset = advances.value.filter((a) => a.applied_period === salaryPeriod)
     const runHasAdvances = run?.lines.some((l) => (l.advance_deduction || 0) > 0) ?? false
     if (!toReset.length && !runHasAdvances) {
-      return { error: 'Is month ke koi adjusted advance nahi mile' }
+      return { error: 'No adjusted advances were found for this month' }
     }
 
     for (const adv of toReset) {
@@ -826,7 +826,7 @@ export const usePayrollStore = defineStore('payroll', () => {
 
     const balance = lineBalanceDue(line)
     if (balance <= 0) {
-      return { error: line.net_pay < 0 ? 'Advance salary se zyada — payment nahi, recovery due' : 'Nothing to pay' }
+      return { error: line.net_pay < 0 ? 'Advance exceeds salary — nothing to pay; recovery is due' : 'Nothing to pay' }
     }
     const payAmt = Math.min(Math.max(0, Number(amount) || 0), balance)
     if (payAmt <= 0) return { error: 'Enter payment amount' }

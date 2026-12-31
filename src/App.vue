@@ -75,7 +75,7 @@ function refreshSyncLine() {
 }
 
 function fmtSyncClock(value: string): string {
-  if (!value) return 'abhi nahi'
+  if (!value) return 'not yet'
   const d = new Date(value)
   if (Number.isNaN(d.getTime())) return value
   return d.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
@@ -198,7 +198,7 @@ onUnmounted(() => {
           </button>
           <span
             class="mt-0.5 font-mono text-[9px] leading-none text-sky-200"
-            :title="`Update number ${appBuildSha}. Update ke baad yeh badal jana chahiye.`"
+            :title="`Update number ${appBuildSha}. This should change after an update.`"
           >{{ appBuildSha }}</span>
         </div>
         <RouterLink
@@ -250,8 +250,8 @@ onUnmounted(() => {
       >{{ syncDiag.lastSyncError }}</span>
     </p>
     <p v-if="auth.previewRole" class="bg-amber-100 text-amber-950 text-xs px-3 py-1.5 flex flex-wrap items-center gap-2">
-      <span>Preview: {{ auth.previewRole }}. Asli login owner hai. Data nahi mitaya.</span>
-      <button type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-2 text-xs" @click="auth.setPreview(null)">Owner par wapas</button>
+      <span>Preview: {{ auth.previewRole }}. Your real login is still Owner. No data was deleted.</span>
+      <button type="button" class="pp-btn pp-btn-ghost !py-0.5 !px-2 text-xs" @click="auth.setPreview(null)">Back to Owner</button>
     </p>
 
     <div class="flex-1 flex min-h-0">
@@ -299,14 +299,14 @@ onUnmounted(() => {
         :to="{ path: '/accounting', query: { tab: 'partyLedger' } }"
         class="py-2.5 text-center no-underline"
         :class="route.path === '/accounting' ? 'text-white font-bold' : 'text-sky-100'"
-      >Khata</RouterLink>
+      >Ledger</RouterLink>
       <RouterLink
         v-else
         to="/parties"
         class="py-2.5 text-center no-underline"
         :class="route.path === '/parties' ? 'text-white font-bold' : 'text-sky-100'"
       >Party</RouterLink>
-      <button type="button" class="py-2.5 text-sky-100" @click="moreOpen = !moreOpen">Aur</button>
+      <button type="button" class="py-2.5 text-sky-100" @click="moreOpen = !moreOpen">More</button>
     </nav>
     <div v-if="moreOpen" class="lg:hidden fixed inset-0 z-30 bg-black/40" @click="moreOpen = false">
       <div class="absolute bottom-14 inset-x-0 max-h-[70vh] overflow-y-auto rounded-t-2xl bg-white p-3 shadow-lg" @click.stop>

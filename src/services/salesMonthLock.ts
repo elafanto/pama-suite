@@ -29,7 +29,7 @@ export function isSalesMonthLocked(
 export function salesMonthLockMessage(period: string): string {
   const label = periodLabelYm(period)
   const month = label && label !== period ? label.split(' ')[0] : period
-  return `${month} ki sales lock hai. Nayi bill / note nahi. Receipt chal sakti hai.`
+  return `${month} sales are locked. New bills and notes are blocked. Receipts can still be recorded.`
 }
 
 export function withLockedSalesMonth(

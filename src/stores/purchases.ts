@@ -129,9 +129,9 @@ export const usePurchaseStore = defineStore('purchases', () => {
   async function confirmReelStock(purchaseId: string, specs: PurchaseReelSpec[], opts?: { replaceExisting?: boolean }) {
     const rec = await repo.get(purchaseId)
     if (!rec || rec.is_deleted) throw new Error('Purchase not found')
-    if (!billUpdatesStock(rec)) throw new Error('Is bill par stock update band hai — pehle "Update stock" enable karo')
+    if (!billUpdatesStock(rec)) throw new Error('Stock update is off for this bill — turn on "Update stock" first')
     if (!purchaseHasReelLines(rec) && !(specs || []).length) {
-      throw new Error('Is purchase me paper reel lines nahi hain')
+      throw new Error('This purchase has no paper reel lines')
     }
     if (opts?.replaceExisting) {
       await assertPurchaseReelsHaveNoConsumptionHistory(purchaseId, 'update')
@@ -146,9 +146,9 @@ export const usePurchaseStore = defineStore('purchases', () => {
   async function confirmConsumableStock(purchaseId: string, specs: PurchaseConsumableSpec[], opts?: { replaceExisting?: boolean }) {
     const rec = await repo.get(purchaseId)
     if (!rec || rec.is_deleted) throw new Error('Purchase not found')
-    if (!billUpdatesStock(rec)) throw new Error('Is bill par stock update band hai — pehle "Update stock" enable karo')
+    if (!billUpdatesStock(rec)) throw new Error('Stock update is off for this bill — turn on "Update stock" first')
     if (!purchaseHasConsumableLines(rec) && !(specs || []).length) {
-      throw new Error('Is purchase me consumable lines nahi hain')
+      throw new Error('This purchase has no consumable lines')
     }
     if (opts?.replaceExisting) {
       await reversePurchaseConsumables(purchaseId)
@@ -242,7 +242,7 @@ export const usePurchaseStore = defineStore('purchases', () => {
     }
 
     if (!existing.supplier_id) {
-      throw new Error('Supplier save nahi hai. Pehle supplier choose karo, phir payment banao.')
+      throw new Error('Supplier is not saved. Choose a supplier first, then record the payment.')
     }
     const accounting = useAccountingStore()
     await accounting.postOnAccount({
@@ -260,7 +260,7 @@ export const usePurchaseStore = defineStore('purchases', () => {
   async function clearPayment(id: string, voucherId?: string) {
     const existing = await repo.get(id)
     if (!existing || existing.is_deleted) {
-      throw new Error('Purchase nahi mili — payment clear fail')
+      throw new Error('Purchase was not found — could not clear the payment')
     }
 
     const firmPurchases = await db.purchases.where('firm_id').equals(existing.firm_id).toArray()
@@ -273,7 +273,7 @@ export const usePurchaseStore = defineStore('purchases', () => {
     const action = resolvePaymentClearAction(existing.amt_paid || 0, plan.hasCoveringVoucher)
 
     if (action === 'none') {
-      throw new Error(`Purchase ${existing.bill_no} par koi payment nahi hai.`)
+      throw new Error(`Purchase ${existing.bill_no} has no payment.`)
     }
 
     const covering = firmVouchers
@@ -284,7 +284,7 @@ export const usePurchaseStore = defineStore('purchases', () => {
     const stamp = new Date().toISOString().slice(0, 10)
 
     if (voucherId && !target) {
-      throw new Error('Voucher nahi mili — payment clear fail')
+      throw new Error('Voucher was not found — could not clear the payment')
     }
 
     if (!target) {

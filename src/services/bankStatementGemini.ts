@@ -103,7 +103,7 @@ async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: numbe
 }
 
 async function geminiTextJson<T>(apiKey: string, prompt: string): Promise<T> {
-  if (!apiKey) throw new Error('Gemini API key missing — Settings me save karo')
+  if (!apiKey) throw new Error('Gemini API key missing — save it in Settings')
 
   const url = `${GEMINI_API_BASE}/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`
   const init: RequestInit = {

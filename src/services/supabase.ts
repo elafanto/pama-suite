@@ -102,7 +102,7 @@ export function resetSupabaseClient(): void {
 
 export function saveSupabaseKeys(url: string, anon: string): void {
   const storage = getBrowserStorage()
-  if (!storage) throw new Error('Browser storage unavailable. PWA/browser storage enable karein, phir dobara try karein.')
+  if (!storage) throw new Error('Browser storage is unavailable. Enable PWA or browser storage, then try again.')
   storage.setItem(LS_URL, url.trim())
   storage.setItem(LS_ANON, anon.trim())
   resetSupabaseClient()

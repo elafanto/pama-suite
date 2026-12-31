@@ -91,7 +91,7 @@ function clearSelection() {
 async function removePaymentEntry(row: PaymentRegistryRow) {
   const swallowOrphan = (err: unknown) => {
     const msg = err instanceof Error ? err.message : String(err)
-    if (!row.voucherId || !/nahi mili|koi payment nahi/i.test(msg)) throw err
+    if (!row.voucherId || !/not found|no payment|was not found/i.test(msg)) throw err
   }
   if (row.billId && row.billKind === 'invoice') {
     try {
@@ -112,13 +112,13 @@ async function removePaymentEntry(row: PaymentRegistryRow) {
   if (row.voucherId) {
     await accountingStore.deleteVoucherById(row.voucherId)
   } else {
-    throw new Error('Payment remove fail — bill/voucher nahi mila')
+    throw new Error('Could not remove the payment. Bill or voucher was not found.')
   }
 }
 
 async function removeRow(row: PaymentRegistryRow) {
   const label = `${row.direction === 'in' ? 'Receipt' : 'Payment'} ₹${n2(row.amount)} · ${row.partyName || row.billNo}`
-  if (!confirm(`Ye entry hata den?\n\n${label}\n\nBill paid amount + voucher (agar hai) reverse ho jayega.`)) return
+  if (!confirm(`Remove this entry?\n\n${label}\n\nThe bill’s paid amount and the voucher, if any, will be reversed.`)) return
 
   busy.value = true
   try {
@@ -136,8 +136,8 @@ async function removeRow(row: PaymentRegistryRow) {
 
 async function removeSelected() {
   const rows = allRows.value.filter((r) => selected.value.has(r.id))
-  if (!rows.length) return alert('Koi row select nahi')
-  if (!confirm(`${rows.length} payment(s) remove karein?`)) return
+  if (!rows.length) return alert('No row selected.')
+  if (!confirm(`Remove ${rows.length} payment(s)?`)) return
 
   busy.value = true
   let ok = 0
@@ -173,7 +173,7 @@ async function refresh() {
     <div class="pp-card p-4 flex flex-wrap items-center gap-3">
       <div>
         <h2 class="font-semibold text-navy">All Payments</h2>
-        <p class="text-xs text-slate-500">Receipts + vendor payments ek jagah — duplicates highlight, galat entry ↩️ se hatao.</p>
+        <p class="text-xs text-slate-500">Receipts and vendor payments in one place. Duplicates are highlighted. Use ↩️ to remove an incorrect entry.</p>
       </div>
       <button type="button" class="pp-btn pp-btn-ghost !py-1.5 text-xs ml-auto" :disabled="busy" @click="refresh">
         Refresh
@@ -186,11 +186,11 @@ async function refresh() {
         <div class="text-lg font-bold text-navy">{{ totals.count }}</div>
       </div>
       <div class="pp-card p-3">
-        <div class="text-xs text-slate-500">Aaya</div>
+        <div class="text-xs text-slate-500">Received</div>
         <div class="text-lg font-bold text-emerald-700 tabular-nums">₹{{ n2(totals.receipts) }}</div>
       </div>
       <div class="pp-card p-3">
-        <div class="text-xs text-slate-500">Gaya</div>
+        <div class="text-xs text-slate-500">Paid</div>
         <div class="text-lg font-bold text-orange-700 tabular-nums">₹{{ n2(totals.payments) }}</div>
       </div>
       <div class="pp-card p-3">
@@ -202,13 +202,13 @@ async function refresh() {
     <div class="pp-card p-3 space-y-2">
       <input v-model="search" type="search" class="pp-input w-full text-sm" placeholder="Party, bill, narration" />
       <div class="flex gap-2 overflow-x-auto">
-        <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'all' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'all'">Sab</button>
+        <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'all' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'all'">All</button>
         <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'duplicates' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'duplicates'">Duplicate</button>
-        <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'in' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'in'">Aaya</button>
-        <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'out' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'out'">Gaya</button>
+        <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'in' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'in'">Received</button>
+        <button type="button" class="pp-btn shrink-0 !py-1 text-xs" :class="filter === 'out' ? 'pp-btn-primary' : 'pp-btn-ghost'" @click="filter = 'out'">Paid</button>
       </div>
       <div class="flex flex-wrap gap-2">
-        <button type="button" class="pp-btn pp-btn-ghost text-xs" @click="selectDuplicateExtras">Duplicate chuno</button>
+        <button type="button" class="pp-btn pp-btn-ghost text-xs" @click="selectDuplicateExtras">Select duplicates</button>
         <button type="button" class="pp-btn pp-btn-ghost text-xs" @click="clearSelection">Clear</button>
         <button
           type="button"
@@ -216,7 +216,7 @@ async function refresh() {
           :disabled="busy || !selected.size"
           @click="removeSelected"
         >
-          Hatao {{ selected.size }}
+          Remove {{ selected.size }}
         </button>
       </div>
     </div>
@@ -236,16 +236,16 @@ async function refresh() {
               <span class="font-bold tabular-nums shrink-0" :class="row.direction === 'in' ? 'text-emerald-700' : 'text-orange-700'">₹{{ n2(row.amount) }}</span>
             </div>
             <div class="text-xs text-slate-500">
-              {{ row.date }} · {{ row.direction === 'in' ? 'Aaya' : 'Gaya' }}
+              {{ row.date }} · {{ row.direction === 'in' ? 'Received' : 'Paid' }}
               <span v-if="row.billNo"> · {{ row.billNo }}</span>
             </div>
             <div v-if="row.narration" class="text-xs text-slate-500 truncate">{{ row.narration }}</div>
             <div v-if="row.duplicateGroupId" class="text-[11px] font-bold text-rose-700">Duplicate</div>
           </div>
-          <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs text-rose-700 shrink-0" :disabled="busy" @click="removeRow(row)">Hatao</button>
+          <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs text-rose-700 shrink-0" :disabled="busy" @click="removeRow(row)">Remove</button>
         </div>
       </article>
-      <p v-if="!visibleRows.length" class="text-center text-sm text-slate-400 py-6">Koi payment entry nahi.</p>
+      <p v-if="!visibleRows.length" class="text-center text-sm text-slate-400 py-6">No payment entries.</p>
     </div>
 
     <div class="hidden lg:block pp-card overflow-x-auto">
@@ -303,7 +303,7 @@ async function refresh() {
             </td>
           </tr>
           <tr v-if="!visibleRows.length">
-            <td colspan="10" class="p-8 text-center text-slate-400">Koi payment entry nahi.</td>
+            <td colspan="10" class="p-8 text-center text-slate-400">No payment entries.</td>
           </tr>
         </tbody>
       </table>

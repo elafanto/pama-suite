@@ -42,7 +42,7 @@ export async function pushSignaturesToCloud(): Promise<{ ok: boolean; error?: st
     if (/firm_signatures|signature_archive|column/i.test(error.message || '')) {
       return {
         ok: false,
-        error: 'Supabase me migration 010_firm_signatures_cloud.sql run karein (org_settings columns).',
+        error: 'Run Supabase migration 010_firm_signatures_cloud.sql (org_settings columns).',
       }
     }
     return { ok: false, error: error.message }

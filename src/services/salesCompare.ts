@@ -118,9 +118,9 @@ export function buildSalesCompare(
     const totals = sumPoints(points, true)
     return {
       grain,
-      title: 'Is hafte ke din, pichhle hafte ke usi din ke saath',
-      currentName: 'Is hafte',
-      previousName: 'Pichhla hafta',
+      title: "This week's days compared with the same days last week",
+      currentName: 'This week',
+      previousName: 'Last week',
       ...headline(totals.current, totals.previous),
       points,
       grouped: true,
@@ -147,9 +147,9 @@ export function buildSalesCompare(
     const totals = sumPoints(points, true)
     return {
       grain,
-      title: 'Pichhle 8 hafte. Halki bar pichhle saal ka wahi hafta hai',
-      currentName: 'Is saal',
-      previousName: 'Pichhla saal',
+      title: 'Last 8 weeks. The lighter bar is the same week last year',
+      currentName: 'This year',
+      previousName: 'Last year',
       ...headline(totals.current, totals.previous),
       points,
       grouped: true,
@@ -179,9 +179,9 @@ export function buildSalesCompare(
     const totals = sumPoints(points, true)
     return {
       grain,
-      title: `FY ${startYear}-${String(startYear + 1).slice(-2)} vs pichhla FY. Farq sirf jo mahine aa chuke`,
-      currentName: 'Is FY',
-      previousName: 'Pichhla FY',
+      title: `FY ${startYear}-${String(startYear + 1).slice(-2)} vs previous FY. Difference covers only months elapsed so far`,
+      currentName: 'This FY',
+      previousName: 'Previous FY',
       ...headline(totals.current, totals.previous),
       points,
       grouped: true,
@@ -207,9 +207,9 @@ export function buildSalesCompare(
   const previousElapsed = sumRange(map, ymd(new Date(startYear - 1, 3, 1)), ymd(previousSameDay))
   return {
     grain,
-    title: 'Har bar poora financial year. Upar ka farq is saal ab tak vs pichhle saal utne hi din',
-    currentName: 'Is FY ab tak',
-    previousName: 'Pichhla FY utne din',
+    title: 'Each bar is a full financial year. The figure above is this year to date vs the same days last year',
+    currentName: 'This FY to date',
+    previousName: 'Previous FY, same days',
     ...headline(currentElapsed, previousElapsed),
     points,
     grouped: false,

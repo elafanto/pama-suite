@@ -244,10 +244,10 @@ export async function previewBankStatementFile(file: File): Promise<BankSheetPre
   const buf = await file.arrayBuffer()
   const wb = XLSX.read(buf, { type: 'array', cellDates: true })
   const sheetName = wb.SheetNames[0]
-  if (!sheetName) throw new Error('Excel/CSV me koi sheet nahi mili')
+  if (!sheetName) throw new Error('No sheet found in the Excel/CSV file')
   const sheet = wb.Sheets[sheetName]
   const layout = readSheetLayout(sheet)
-  if (!layout.headers.length || !layout.dataRows.length) throw new Error('File empty hai ya header row detect nahi hui')
+  if (!layout.headers.length || !layout.dataRows.length) throw new Error('File is empty or the header row was not detected')
 
   const stringRows = rowsToStringRecords(layout.dataRows, layout.headers)
   return {
@@ -261,9 +261,9 @@ export async function previewBankStatementFile(file: File): Promise<BankSheetPre
 }
 
 export async function parseBankStatementFile(file: File, mapping: BankColumnMapping): Promise<ParsedBankLine[]> {
-  if (!mapping.date) throw new Error('Date column map karo')
+  if (!mapping.date) throw new Error('Map the date column')
   if (!mapping.amount && !mapping.debitAmount && !mapping.creditAmount) {
-    throw new Error('Amount / Debit / Credit column map karo')
+    throw new Error('Map the amount, debit, or credit column')
   }
 
   const buf = await file.arrayBuffer()
@@ -273,7 +273,7 @@ export async function parseBankStatementFile(file: File, mapping: BankColumnMapp
   const layout = readSheetLayout(sheet)
   const lines = parseRowsToLines(layout.dataRows, mapping)
 
-  if (!lines.length) throw new Error('Koi valid bank line nahi mili — mapping check karo')
+  if (!lines.length) throw new Error('No valid bank lines found — check the column mapping')
   return lines
 }
 

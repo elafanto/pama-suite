@@ -291,7 +291,7 @@ async function saveStaff() {
   const joining_date = staffForm.joining_date || ''
   const leaving_date = staffForm.leaving_date || ''
   if (joining_date && leaving_date && leaving_date < joining_date) {
-    return alert('Leaving date joining date se pehle nahi ho sakti.')
+    return alert('Leaving date cannot be before the joining date.')
   }
   const monthly_amount = Math.max(0, Number(staffForm.monthly_amount) || 0)
   const payload: NewStaff = {
@@ -395,7 +395,7 @@ function isBulkDaySelected(day: string) {
 async function bulkPresentOneDay(day: string) {
   if (!canEditAttendance.value) return
   if (currentRun.value?.status === 'paid') return alert('Month already paid.')
-  if (!confirm(`Din ${Number(day)} — sab staff PRESENT mark karein? 8h staff = 8 hr, 12h staff = 12 hr.`)) return
+  if (!confirm(`Mark day ${Number(day)} as present for all staff? 8h staff = 8 hr, 12h staff = 12 hr.`)) return
   const res = await store.bulkMarkDays(period.value, [day], 'full')
   if (res && 'error' in res) alert(res.error)
 }
@@ -403,7 +403,7 @@ async function bulkPresentOneDay(day: string) {
 async function bulkClearOneDay(day: string) {
   if (!canEditAttendance.value) return
   if (currentRun.value?.status === 'paid') return alert('Month already paid.')
-  if (!confirm(`Din ${Number(day)} — SAB staff ki attendance CLEAR karein?`)) return
+  if (!confirm(`Clear attendance for all staff on day ${Number(day)}?`)) return
   const res = await store.bulkClearDays(period.value, [day])
   if (res && 'error' in res) alert(res.error)
 }
@@ -412,14 +412,14 @@ async function bulkMarkSelected(preset: 'full' | 'holiday' | 'sunday') {
   if (!canEditAttendance.value) return
   if (currentRun.value?.status === 'paid') return alert('Month already paid.')
   const days = [...selectedBulkDays.value]
-  if (!days.length) return alert('Pehle upar se din select karein (tap on date).')
+  if (!days.length) return alert('Select days above first (tap a date).')
   const label =
     preset === 'full'
-      ? 'SAB PRESENT (8h staff 8 hr, 12h staff 12 hr)'
+      ? 'PRESENT for all (8h staff 8 hr, 12h staff 12 hr)'
       : preset === 'holiday'
-        ? 'FACTORY HOLIDAY (pehle se fed duty/OT same rahenge)'
-        : 'WEEKLY OFF / Sunday (pehle se fed duty/OT same rahenge)'
-  if (!confirm(`${days.length} din — sab staff ke liye ${label}?`)) return
+        ? 'FACTORY HOLIDAY (existing duty and OT stay unchanged)'
+        : 'WEEKLY OFF / Sunday (existing duty and OT stay unchanged)'
+  if (!confirm(`${days.length} day(s) — apply ${label} for all staff?`)) return
   const res = await store.bulkMarkDays(period.value, days, preset)
   if (res && 'error' in res) alert(res.error)
 }
@@ -428,8 +428,8 @@ async function bulkClearSelected() {
   if (!canEditAttendance.value) return
   if (currentRun.value?.status === 'paid') return alert('Month already paid.')
   const days = [...selectedBulkDays.value]
-  if (!days.length) return alert('Pehle upar se din select karein (tap on date).')
-  if (!confirm(`${days.length} din — SAB staff ki attendance CLEAR karein?`)) return
+  if (!days.length) return alert('Select days above first (tap a date).')
+  if (!confirm(`${days.length} day(s) — clear attendance for all staff?`)) return
   const res = await store.bulkClearDays(period.value, days)
   if (res && 'error' in res) alert(res.error)
   selectedBulkDays.value = new Set()
@@ -439,8 +439,8 @@ async function bulkAllSundays() {
   if (!canEditAttendance.value) return
   if (currentRun.value?.status === 'paid') return alert('Month already paid.')
   const days = sundaysThisMonth.value
-  if (!days.length) return alert('Is month me Sunday nahi hai.')
-  if (!confirm(`Sab ${days.length} Sundays — weekly off. Jinke din pe duty/OT pehle se hai, woh disturb nahi honge.`)) return
+  if (!days.length) return alert('This month has no Sundays.')
+  if (!confirm(`Mark all ${days.length} Sundays as weekly off. Days that already have duty or OT will not change.`)) return
   const res = await store.bulkMarkDays(period.value, days, 'sunday')
   if (res && 'error' in res) alert(res.error)
 }
@@ -449,7 +449,7 @@ function openDayActionMenu(staffId: string, day: string) {
   if (!canEditAttendance.value) return
   const staff = periodStaff.value.find((s) => s.id === staffId)
   if (staff && !isStaffEmployedOnDay(staff, selYear.value, selMonth.value, day)) {
-    return alert('Is din staff employed nahi tha (joining/leaving date check karein).')
+    return alert('This staff member was not employed on this day. Check the joining and leaving dates.')
   }
   dayActionStaffId.value = staffId
   dayActionDay.value = day
@@ -462,13 +462,13 @@ async function applyStaffDayPreset(preset: 'full' | 'absent' | 'holiday' | 'sund
   const day = dayActionDay.value
   const staff = periodStaff.value.find((s) => s.id === staffId)
   if (staff && !isStaffEmployedOnDay(staff, selYear.value, selMonth.value, day) && preset !== 'clear') {
-    return alert('Joining date se pehle / leaving date ke baad attendance nahi lagegi.')
+    return alert('Attendance cannot be marked before the joining date or after the leaving date.')
   }
   const line = lineFor(staffId)
   const hours = line ? { ...normalizeDayHours(line) } : {}
 
   if (preset === 'clear') {
-    if (!confirm(`${dayActionStaffName.value} — din ${Number(day)} clear karein?`)) return
+    if (!confirm(`Clear day ${Number(day)} for ${dayActionStaffName.value}?`)) return
     delete hours[day]
   } else {
     const dayLen = monthDutyHours(staff)
@@ -626,8 +626,8 @@ function lineDutyDiff(line: { actual_duty_hours?: number; total_duty_hours?: num
 }
 
 async function calculateSalary() {
-  if (!advanceFrom.value || !advanceTo.value) return alert('Advance from / to select karein.')
-  if (advanceFrom.value > advanceTo.value) return alert('Advance from, to se pehle honi chahiye.')
+  if (!advanceFrom.value || !advanceTo.value) return alert('Select both advance From and To dates.')
+  if (advanceFrom.value > advanceTo.value) return alert('Advance From must be on or before To.')
   const res = await store.recalculateRun(period.value, {
     advanceFrom: advanceFrom.value,
     advanceTo: advanceTo.value,
@@ -647,12 +647,12 @@ async function shareStaffHoursWhatsApp(staffId: string) {
   await ensurePeriodRun()
   const staff = store.staffList.find((s) => s.id === staffId)
   const line = lineFor(staffId)
-  if (!staff || !line) return alert('Pehle attendance mark karein.')
-  if (!hasMarkedAttendance(line)) return alert(`${staff.name}: is month me koi din mark nahi.`)
+  if (!staff || !line) return alert('Mark attendance first.')
+  if (!hasMarkedAttendance(line)) return alert(`${staff.name}: no days are marked this month.`)
   const msg = staffHoursMessage(staffId)
   if (!msg) return
   if (!staff.phone?.trim()) {
-    if (!confirm(`${staff.name}: phone number nahi hai. WhatsApp bina number ke khulega — theek hai?`)) return
+    if (!confirm(`${staff.name} has no phone number. WhatsApp will open without a number. Continue?`)) return
   }
   openStaffHoursWhatsApp(staff.phone, msg)
 }
@@ -660,10 +660,10 @@ async function shareStaffHoursWhatsApp(staffId: string) {
 async function shareAllStaffHoursWhatsApp() {
   await ensurePeriodRun()
   const eligible = periodStaff.value.filter((s) => hasMarkedAttendance(lineFor(s.id)))
-  if (!eligible.length) return alert('Kisi staff ki attendance mark nahi hai.')
-  if (!confirm(`${eligible.length} staff — ek-ek karke WhatsApp khulega. Continue?`)) return
+  if (!eligible.length) return alert('No staff have attendance marked.')
+  if (!confirm(`WhatsApp will open one by one for ${eligible.length} staff. Continue?`)) return
   for (const s of eligible) {
-    if (!confirm(`WhatsApp bhejein: ${s.name}?`)) continue
+    if (!confirm(`Send WhatsApp to ${s.name}?`)) continue
     const msg = staffHoursMessage(s.id)
     if (!msg) continue
     openStaffHoursWhatsApp(s.phone, msg)
@@ -692,7 +692,7 @@ function openAdvance() {
 }
 
 function openEditAdvance(a: StaffAdvance) {
-  if (a.applied_period) return alert('Adjusted advance edit nahi ho sakta.')
+  if (a.applied_period) return alert('An adjusted advance cannot be edited.')
   editingAdvanceId.value = a.id
   advanceForm.staff_id = a.staff_id
   advanceForm.date = a.date
@@ -706,7 +706,7 @@ function openEditAdvance(a: StaffAdvance) {
 
 async function saveAdvance() {
   if (!advanceForm.payroll_period || advanceForm.payroll_period.length < 7) {
-    return alert('Adjustment month select karein.')
+    return alert('Select the adjustment month.')
   }
   const payload = {
     ...advanceForm,
@@ -721,7 +721,7 @@ async function saveAdvance() {
 }
 
 async function deleteAdvance(id: string) {
-  if (!confirm('Ye advance delete karein?')) return
+  if (!confirm('Delete this advance?')) return
   const res = await store.removeAdvance(id)
   if ('error' in res) return alert(res.error)
 }
@@ -786,13 +786,13 @@ async function resetAdvanceAdjustments() {
   const count = adjustedAdvancesForMonth.value.length
   const run = store.runs.find((r) => r.period === resetAdvanceMonth.value && !r.is_deleted)
   const msg = count
-    ? `${periodLabel(resetAdvanceMonth.value)} ke ${count} adjusted advance reset karein? Dubara Calculate karna hoga.`
-    : `${periodLabel(resetAdvanceMonth.value)} ki salary se advance adjustment hata dein? Dubara Calculate karna hoga.`
-  if (run?.status === 'partial' && !confirm(`${msg}\n\nNote: kuch staff ko partial payment ho chuki hai.`)) return
+    ? `Reset ${count} adjusted advances for ${periodLabel(resetAdvanceMonth.value)}? You will need to calculate again.`
+    : `Remove the advance adjustment from ${periodLabel(resetAdvanceMonth.value)} salary? You will need to calculate again.`
+  if (run?.status === 'partial' && !confirm(`${msg}\n\nNote: some staff already have a partial payment.`)) return
   else if (!confirm(msg)) return
   const res = await store.resetAdvanceAdjustments(resetAdvanceMonth.value)
   if (res && 'error' in res) alert(res.error)
-  else alert(`Reset ho gaya — ${'count' in res ? res.count : 0} advance dubara pending.`)
+  else alert(`Reset complete — ${'count' in res ? res.count : 0} advances are pending again.`)
 }
 
 function openStaffPay(lineStaffId: string, balance: number) {
@@ -814,7 +814,7 @@ async function confirmStaffPay() {
 }
 
 async function unlockStaffPay(staffId: string, staffName: string) {
-  if (!confirm(`${staffName} ki payment unlock karein?\nAttendance / salary dubara edit kar sakte ho, phir Pay karna hoga.`)) return
+  if (!confirm(`Unlock payment for ${staffName}?\nYou can edit attendance and salary again, then record payment.`)) return
   const res = await store.unlockStaffPay(period.value, staffId)
   if (res && 'error' in res) alert(res.error)
 }
@@ -830,7 +830,7 @@ function printPayslip() {
 
 function downloadStaffPayslipPdf(staffId: string) {
   const line = currentRun.value?.lines?.find((l) => l.staff_id === staffId)
-  if (!line) return alert('Is staff ka salary data nahi hai.')
+  if (!line) return alert('No salary data for this staff member.')
   downloadPayrollPayslipsPdf(
     [line],
     period.value,
@@ -847,7 +847,7 @@ function downloadCurrentPayslipPdf() {
 }
 
 function downloadAllPayslipsPdf() {
-  if (!currentRun.value?.lines?.length) return alert('Is month ke liye payslip data nahi hai.')
+  if (!currentRun.value?.lines?.length) return alert('No payslip data for this month.')
   downloadPayrollPayslipsPdf(
     currentRun.value.lines,
     period.value,
@@ -891,7 +891,7 @@ onMounted(async () => {
         Staff, attendance, salary &amp; advances — max {{ MAX_STAFF }} staff · monthly ÷ month days (30/31)
       </p>
       <p class="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 mt-2">
-        💾 Staff list, attendance, salary runs — <strong>JSON backup</strong> + <strong>Supabase cloud sync</strong> (Settings → Sync Now). Migrations <code>011</code> + <code>012</code> run karein.
+        💾 Staff list, attendance, and salary runs are in the <strong>JSON backup</strong> and <strong>Supabase cloud sync</strong> (Settings → Sync Now). Run migrations <code>011</code> and <code>012</code>.
       </p>
     </header>
 
@@ -966,7 +966,7 @@ onMounted(async () => {
             Daily ₹{{ s.daily_wage }} · Hourly ₹{{ s.hourly_wage }}
           </div>
           <div v-if="s.leaving_date" class="text-xs text-rose-600 mt-1">
-            Leaving month tak payroll me dikhega, uske baad nahi.
+            Shown in payroll through the leaving month, then hidden.
           </div>
           <div v-if="s.phone" class="text-xs text-slate-400 mt-0.5">{{ s.phone }}</div>
         </div>
@@ -986,13 +986,13 @@ onMounted(async () => {
       >
         <div class="text-xs leading-relaxed" :class="canEditAttendance ? 'text-amber-900' : 'text-slate-600'">
           <template v-if="currentRun?.status === 'paid'">
-            <strong>Paid month locked</strong> — month paid, attendance change nahi hogi.
+            <strong>Paid month locked</strong> — this month is paid, so attendance cannot be changed.
           </template>
           <template v-else-if="canEditAttendance">
-            <strong>Edit mode ON</strong> — upar alag feed: Monthly salary + Daily wage. Neeche purana grid view (dekhne ke liye).
+            <strong>Edit mode on</strong> — separate feeds above for monthly salary and daily wage. The grid below is a read-only overview.
           </template>
           <template v-else>
-            <strong>View only</strong> — pehle Edit dabayein, phir keyboard se fatafat feed karein.
+            <strong>View only</strong> — tap Edit, then enter attendance quickly from the keyboard.
           </template>
         </div>
         <button
@@ -1056,11 +1056,11 @@ onMounted(async () => {
       </template>
 
       <h3 v-if="periodStaff.length > 0 && currentRun" class="text-sm font-bold text-slate-700 px-1 pt-2">
-        📅 Month grid (sab staff — overview)
+        📅 Month grid (all staff — overview)
       </h3>
 
       <p v-if="canEditAttendance" class="text-xs text-slate-500 px-1">
-        Grid: Date tap = bulk select · <strong>✓all</strong> = sab present · <strong>✕all</strong> = us din sab clear
+        Grid: tap a date to bulk-select · <strong>✓all</strong> = mark all present · <strong>✕all</strong> = clear that day for everyone
       </p>
 
       <div v-if="periodStaff.length > 0 && currentRun" class="flex flex-wrap gap-2 px-1">
@@ -1069,26 +1069,26 @@ onMounted(async () => {
           class="pp-btn pp-btn-success !py-1.5 !text-xs"
           @click="shareAllStaffHoursWhatsApp"
         >
-          💬 WhatsApp hours (sab staff)
+          💬 WhatsApp hours (all staff)
         </button>
         <button
           type="button"
           class="pp-btn pp-btn-primary !py-1.5 !text-xs"
           @click="downloadAllPayslipsPdf"
         >
-          📄 Day-wise PDF (sab)
+          📄 Day-wise PDF (all)
         </button>
       </div>
 
       <div v-if="periodStaff.length > 0 && canEditAttendance" class="pp-card p-3 flex flex-wrap gap-2 items-center">
-        <span class="text-xs font-semibold text-slate-600 w-full sm:w-auto">Bulk (sab staff):</span>
+        <span class="text-xs font-semibold text-slate-600 w-full sm:w-auto">Bulk (all staff):</span>
         <button
           type="button"
           class="pp-btn pp-btn-primary !py-1.5 !text-xs"
           :disabled="!selectedBulkCount || currentRun?.status === 'paid'"
           @click="bulkMarkSelected('full')"
         >
-          ✓ Sab Present ({{ selectedBulkCount }} din)
+          ✓ All present ({{ selectedBulkCount }} days)
         </button>
         <button
           type="button"
@@ -1096,7 +1096,7 @@ onMounted(async () => {
           :disabled="!selectedBulkCount || currentRun?.status === 'paid'"
           @click="bulkMarkSelected('holiday')"
         >
-          🏭 Holiday ({{ selectedBulkCount }} din)
+          🏭 Holiday ({{ selectedBulkCount }} days)
         </button>
         <button
           type="button"
@@ -1104,7 +1104,7 @@ onMounted(async () => {
           :disabled="currentRun?.status === 'paid'"
           @click="bulkAllSundays"
         >
-          ☀ Sab Sundays ({{ sundaysThisMonth.length }})
+          ☀ All Sundays ({{ sundaysThisMonth.length }})
         </button>
         <button
           type="button"
@@ -1112,12 +1112,12 @@ onMounted(async () => {
           :disabled="!selectedBulkCount || currentRun?.status === 'paid'"
           @click="bulkClearSelected"
         >
-          ✕ Clear selected ({{ selectedBulkCount }} din)
+          ✕ Clear selected ({{ selectedBulkCount }} days)
         </button>
       </div>
 
       <div v-if="periodStaff.length === 0" class="pp-card p-6 text-center text-slate-400">
-        Is month ke liye koi staff nahi — pehle Staff tab se add karo, ya leaving date check karo.
+        No staff for this month. Add them on the Staff tab, or check leaving dates.
       </div>
       <div v-else class="overflow-x-auto -mx-4 px-4">
         <table class="text-xs border-collapse min-w-max">
@@ -1144,7 +1144,7 @@ onMounted(async () => {
                   v-if="canEditAttendance"
                   type="button"
                   class="block w-full text-[9px] text-emerald-700 font-bold mt-0.5 hover:underline"
-                  title="Sab staff present"
+                  title="Mark all staff present"
                   @click.stop="bulkPresentOneDay(d)"
                 >
                   ✓all
@@ -1153,7 +1153,7 @@ onMounted(async () => {
                   v-if="canEditAttendance"
                   type="button"
                   class="block w-full text-[9px] text-rose-700 font-bold mt-0.5 hover:underline"
-                  title="Is din sab staff clear"
+                  title="Clear all staff this day"
                   @click.stop="bulkClearOneDay(d)"
                 >
                   ✕all
@@ -1166,11 +1166,11 @@ onMounted(async () => {
               <td class="sticky left-0 z-10 bg-white border border-slate-200 px-2 py-2 font-semibold text-navy max-w-[140px]">
                 <div class="flex items-center gap-1 min-w-0">
                   <span class="truncate">{{ s.name }}</span>
-                  <span class="shrink-0 text-[10px] font-bold text-slate-500" :title="`Is mahine ki duty ${monthDutyHours(s)} ghante`">{{ monthDutyHours(s) }}h</span>
+                  <span class="shrink-0 text-[10px] font-bold text-slate-500" :title="`Duty hours this month: ${monthDutyHours(s)}`">{{ monthDutyHours(s) }}h</span>
                   <button
                     type="button"
                     class="shrink-0 text-[10px] px-1 py-0.5 rounded bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
-                    title="WhatsApp par day-wise hours bhejein"
+                    title="Send day-wise hours on WhatsApp"
                     @click="shareStaffHoursWhatsApp(s.id)"
                   >
                     💬
@@ -1198,7 +1198,7 @@ onMounted(async () => {
                 <span
                   v-else-if="!isStaffEmployedOnDay(s, selYear, selMonth, d)"
                   class="min-w-8 h-8 px-0.5 rounded text-[9px] font-bold flex items-center justify-center text-slate-300"
-                  title="Joining se pehle / leaving ke baad — attendance nahi"
+                  title="Before joining or after leaving — attendance not allowed"
                 >
                   —
                 </span>
@@ -1222,7 +1222,7 @@ onMounted(async () => {
                 :key="'exp-' + d"
                 class="border border-slate-200 px-0.5 py-1 text-center align-middle min-w-[36px]"
                 :class="isSunday(selYear, selMonth, d) ? 'bg-emerald-100/80' : ''"
-                :title="daySalaryExpense[d] > 0 ? `Din ${Number(d)} — sab staff: ₹${daySalaryExpense[d].toLocaleString('en-IN')}` : ''"
+                :title="daySalaryExpense[d] > 0 ? `Day ${Number(d)} — all staff: ₹${daySalaryExpense[d].toLocaleString('en-IN')}` : ''"
               >
                 <span
                   class="block text-[9px] font-bold leading-tight"
@@ -1240,13 +1240,13 @@ onMounted(async () => {
         class="pp-card p-3 flex flex-wrap items-center justify-between gap-2 bg-emerald-50 border-emerald-200"
       >
         <span class="text-xs text-emerald-800">
-          Marked days ka total salary expense ({{ periodLabel(period) }})
+          Total salary expense for marked days ({{ periodLabel(period) }})
         </span>
         <span class="font-bold text-emerald-900">₹{{ attendanceSalaryExpenseTotal.toLocaleString('en-IN') }}</span>
       </div>
       <p v-if="periodStaff.length > 0" class="text-[10px] text-slate-400 px-1">
-        Daily = monthly ÷ month days. Sunday/holiday rest pay Salary tab se staff-wise ON/OFF.
-        Holiday/Sunday mark pe pehle se fed duty/OT disturb nahi hota. Weekly off pe kaam = full daily + OT. Blank = 0 pay.
+        Daily rate = monthly salary ÷ days in the month. Turn Sunday and holiday rest pay on or off per staff on the Salary tab.
+        Marking a holiday or Sunday does not change duty or OT already entered. Work on a weekly off = full daily pay + OT. Blank = 0 pay.
       </p>
     </section>
 
@@ -1254,10 +1254,10 @@ onMounted(async () => {
     <section v-else-if="tab === 'salary'" class="space-y-4">
       <div class="flex flex-wrap gap-2 items-center">
         <p v-if="currentRun?.status === 'draft'" class="text-xs text-amber-700">
-          {{ periodLabel(period) }} ki poori month salary + advance range select karke <strong>Calculate</strong> dabayein.
+          Select the full month and the advance date range for {{ periodLabel(period) }}, then tap <strong>Calculate</strong>.
         </p>
         <p v-else-if="currentRun?.status === 'finalized'" class="text-xs text-emerald-700">
-          Calculated — {{ periodLabel(period) }} salary aur {{ advanceFrom }} se {{ advanceTo }} advances adjust ho chuke hain.
+          Calculated — {{ periodLabel(period) }} salary and advances from {{ advanceFrom }} to {{ advanceTo }} are adjusted.
         </p>
         <button
           v-if="currentRun"
@@ -1265,7 +1265,7 @@ onMounted(async () => {
           class="pp-btn pp-btn-success !py-2"
           @click="shareAllStaffHoursWhatsApp"
         >
-          💬 WhatsApp hours (sab)
+          💬 WhatsApp hours (all)
         </button>
         <button
           v-if="currentRun?.lines?.length"
@@ -1273,7 +1273,7 @@ onMounted(async () => {
           class="pp-btn pp-btn-primary !py-2"
           @click="downloadAllPayslipsPdf"
         >
-          📄 Day-wise PDF (sab)
+          📄 Day-wise PDF (all)
         </button>
       </div>
       <div v-if="!currentRun" class="pp-card p-6 text-center text-slate-400">Select month &amp; mark attendance.</div>
@@ -1304,8 +1304,8 @@ onMounted(async () => {
             <div>
               <h3 class="text-sm font-bold text-navy">Duty hours summary</h3>
               <p class="text-[11px] text-slate-500 mt-0.5">
-                Expected = poora month − Sunday − holiday ({{ monthWorkingDays }} din). 8h staff × 8, 12h staff × 12. Joining date se farak nahi.
-                Actual = duty + OT (jo feed kiya). Sun/Hol pay alag checkbox se.
+                Expected = full month minus Sundays and holidays ({{ monthWorkingDays }} days). 8h staff × 8, 12h staff × 12. Joining date is ignored.
+                Actual = duty + OT entered. Sunday and holiday pay is controlled by the checkbox.
               </p>
             </div>
             <div class="flex flex-wrap gap-2">
@@ -1315,7 +1315,7 @@ onMounted(async () => {
                 :disabled="currentRun.status === 'paid'"
                 @click="setGrantPaidOffsAll(true)"
               >
-                Sab Sun/Hol ON
+                All Sun/Hol ON
               </button>
               <button
                 type="button"
@@ -1323,7 +1323,7 @@ onMounted(async () => {
                 :disabled="currentRun.status === 'paid'"
                 @click="setGrantPaidOffsAll(false)"
               >
-                Sab Sun/Hol OFF
+                All Sun/Hol OFF
               </button>
             </div>
           </div>
@@ -1333,7 +1333,7 @@ onMounted(async () => {
                 <tr>
                   <th class="text-left px-2 py-1.5">Staff</th>
                   <th class="text-right px-2 py-1.5" title="Working days × staff day (8h or 12h)">Expected h</th>
-                  <th class="text-right px-2 py-1.5" title="Duty + OT jo feed kiya">Actual (duty+OT)</th>
+                  <th class="text-right px-2 py-1.5" title="Duty + OT entered">Actual (duty+OT)</th>
                   <th class="text-right px-2 py-1.5" title="Actual − Expected">Diff</th>
                   <th class="text-right px-2 py-1.5">OT h</th>
                   <th class="text-right px-2 py-1.5">Paid h</th>
@@ -1362,7 +1362,7 @@ onMounted(async () => {
                     <span
                       class="text-[10px] font-bold px-1.5 py-0.5 rounded"
                       :class="line.duty_complete ? 'bg-sky-50 text-sky-800' : 'bg-slate-100 text-slate-500'"
-                      :title="line.duty_complete ? 'Har working day poori duty' : 'Kuch din incomplete / blank / absent'"
+                      :title="line.duty_complete ? 'Full duty on every working day' : 'Some days incomplete, blank, or absent'"
                     >
                       {{ line.duty_complete ? 'Yes' : 'No' }}
                     </span>
@@ -1447,7 +1447,7 @@ onMounted(async () => {
                     <button
                       type="button"
                       class="text-[10px] px-1 py-0.5 rounded bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
-                      title="WhatsApp par hours bhejein"
+                      title="Send hours on WhatsApp"
                       @click="shareStaffHoursWhatsApp(line.staff_id)"
                     >
                       💬
@@ -1469,7 +1469,7 @@ onMounted(async () => {
                 <td class="px-2 py-2 text-right">₹{{ line.earned.toLocaleString('en-IN') }}</td>
                 <td class="px-2 py-2 text-right" :class="advanceExceedsEarned(line) ? 'text-rose-700 font-semibold' : 'text-amber-700'">
                   ₹{{ line.advance_deduction.toLocaleString('en-IN') }}
-                  <span v-if="advanceExceedsEarned(line)" class="block text-[10px]">salary se zyada</span>
+                  <span v-if="advanceExceedsEarned(line)" class="block text-[10px]">exceeds salary</span>
                 </td>
                 <td class="px-2 py-2 text-right">
                   <input
@@ -1492,7 +1492,7 @@ onMounted(async () => {
                     <button
                       type="button"
                       class="text-[10px] text-amber-800 underline hover:no-underline"
-                      title="Payment hatao taaki attendance edit ho sake"
+                      title="Remove the payment lock so attendance can be edited"
                       @click="unlockStaffPay(line.staff_id, line.staff_name)"
                     >
                       Unlock
@@ -1516,7 +1516,7 @@ onMounted(async () => {
 
         <div v-if="currentRun.status !== 'paid'" class="pp-card p-4 space-y-3">
           <h3 class="font-bold text-navy">Pay all remaining (combined voucher → 5101)</h3>
-          <p class="text-xs text-slate-500">Har staff ka alag amount upar Pay se bhi record kar sakte ho. Sab clear hone par combined voucher post hoga.</p>
+          <p class="text-xs text-slate-500">You can also record a different amount per staff with Pay above. A combined voucher posts when every balance is cleared.</p>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label class="pp-label">Payment mode</label>
@@ -1554,18 +1554,18 @@ onMounted(async () => {
         </button>
         <p class="text-xs text-amber-800 w-full">
           <template v-if="adjustedAdvancesForMonth.length">
-            {{ periodLabel(resetAdvanceMonth) }} me {{ adjustedAdvancesForMonth.length }} advance adjusted mark hain — reset par pending ho jayenge.
+            {{ adjustedAdvancesForMonth.length }} advances are marked adjusted in {{ periodLabel(resetAdvanceMonth) }}. Reset will make them pending again.
           </template>
           <template v-else>
-            {{ periodLabel(resetAdvanceMonth) }} me koi adjusted advance nahi; phir bhi salary run se advance cut hata sakte hain.
+            No adjusted advances in {{ periodLabel(resetAdvanceMonth) }}. You can still remove the advance deduction from the salary run.
           </template>
         </p>
       </div>
       <div class="flex flex-wrap gap-2 items-center justify-between">
         <button class="pp-btn pp-btn-primary" @click="openAdvance">+ Record advance</button>
-        <p class="text-xs text-slate-500">Calculate par {{ advanceFrom }} se {{ advanceTo }} tak ke advances {{ periodLabel(period) }} salary me adjust honge. (Rule: month ki 1–8 tarikh ka advance pichhle month ki salary me.)</p>
+        <p class="text-xs text-slate-500">Calculate adjusts advances from {{ advanceFrom }} to {{ advanceTo }} against {{ periodLabel(period) }} salary. Rule: an advance dated the 1st–8th is adjusted in the previous month’s salary.</p>
       </div>
-      <div v-if="sortedAdvancesTable.length === 0" class="pp-card p-6 text-center text-slate-400">Is range me koi advance nahi.</div>
+      <div v-if="sortedAdvancesTable.length === 0" class="pp-card p-6 text-center text-slate-400">No advances in this range.</div>
       <div v-else class="pp-card overflow-x-auto">
         <table class="w-full text-sm min-w-[640px]">
           <thead class="bg-slate-50 text-xs text-slate-500 uppercase">
@@ -1597,7 +1597,7 @@ onMounted(async () => {
                   <button type="button" class="pp-btn pp-btn-ghost !py-1 !px-2 text-xs" @click="openEditAdvance(a)">Edit</button>
                   <button type="button" class="pp-btn pp-btn-danger !py-1 !px-2 text-xs" @click="deleteAdvance(a.id)">Delete</button>
                 </template>
-                <span v-else class="text-[10px] text-slate-400">Edit/delete band</span>
+                <span v-else class="text-[10px] text-slate-400">Edit and delete locked</span>
               </td>
             </tr>
           </tbody>
@@ -1613,7 +1613,7 @@ onMounted(async () => {
           <option v-for="s in store.staffList" :key="s.id" :value="s.id">{{ s.name }}</option>
         </select>
       </div>
-      <div v-if="!staffLedger" class="pp-card p-6 text-center text-slate-400">Staff select karein.</div>
+      <div v-if="!staffLedger" class="pp-card p-6 text-center text-slate-400">Select a staff member.</div>
       <template v-else>
         <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
           <div class="pp-card p-3 text-center"><div class="text-xs text-slate-500">Earned</div><div class="font-bold">₹{{ staffLedger.totals.earned.toLocaleString('en-IN') }}</div></div>
@@ -1655,11 +1655,11 @@ onMounted(async () => {
           <option v-for="s in periodStaff" :key="s.id" :value="s.id">{{ s.name }}</option>
         </select>
         <button class="pp-btn pp-btn-ghost" @click="printPayslip">Print payslip</button>
-        <button class="pp-btn pp-btn-primary" @click="downloadCurrentPayslipPdf" title="Is staff ka day-wise detail PDF">
-          PDF (yeh staff)
+        <button class="pp-btn pp-btn-primary" @click="downloadCurrentPayslipPdf" title="Day-wise PDF for this staff member">
+          PDF (this staff)
         </button>
-        <button class="pp-btn pp-btn-success" @click="downloadAllPayslipsPdf" title="Sab staff ek PDF me, har ek ka day-wise detail">
-          Sabka day-wise PDF
+        <button class="pp-btn pp-btn-success" @click="downloadAllPayslipsPdf" title="One PDF for all staff, with day-wise detail for each">
+          Day-wise PDF (all)
         </button>
         <button
           v-if="payslipStaffId"
@@ -1701,7 +1701,7 @@ onMounted(async () => {
             </template>
             <tr v-else-if="payslipLine.advance_deduction"><td class="py-2 text-amber-700">Advance deduction</td><td class="py-2 text-right">− ₹{{ payslipLine.advance_deduction.toLocaleString('en-IN') }}</td></tr>
             <tr v-if="advanceExceedsEarned(payslipLine)" class="text-rose-700">
-              <td class="py-2 font-semibold">Advance salary se zyada</td>
+              <td class="py-2 font-semibold">Advance exceeds salary</td>
               <td class="py-2 text-right font-semibold">₹{{ advanceOverEarnedAmount(payslipLine).toLocaleString('en-IN') }} (recovery)</td>
             </tr>
             <tr v-if="payslipLine.other_deduction"><td class="py-2">Other deduction</td><td class="py-2 text-right">− ₹{{ payslipLine.other_deduction.toLocaleString('en-IN') }}</td></tr>
@@ -1712,7 +1712,7 @@ onMounted(async () => {
             <tr v-if="payslipLine.paid_amount"><td class="py-2 text-emerald-700">Paid</td><td class="py-2 text-right">₹{{ payslipLine.paid_amount.toLocaleString('en-IN') }}</td></tr>
             <tr v-if="lineBalanceDue(payslipLine) !== 0">
               <td class="py-2" :class="lineBalanceDue(payslipLine) < 0 ? 'text-rose-700' : 'text-amber-800'">
-                {{ lineBalanceDue(payslipLine) < 0 ? 'Staff se recovery due' : 'Balance due' }}
+                {{ lineBalanceDue(payslipLine) < 0 ? 'Recovery due from staff' : 'Balance due' }}
               </td>
               <td class="py-2 text-right font-bold" :class="lineBalanceDue(payslipLine) < 0 ? 'text-rose-700' : 'text-amber-800'">
                 {{ formatPayrollMoney(lineBalanceDue(payslipLine)) }}
@@ -1786,10 +1786,10 @@ onMounted(async () => {
           <label class="pp-label">Working day</label>
           <select v-model.number="staffForm.duty_hours_per_day" class="pp-input">
             <option :value="8">8 hours — normal duty 8h</option>
-            <option :value="12">12 hours — normal duty 12h tak</option>
+            <option :value="12">12 hours — normal duty up to 12h</option>
           </select>
           <p class="text-xs text-slate-500 mt-1">
-            12h day pe 12 ghante tak normal duty hai, OT nahi. Kam hours off-duty. 12 se upar OT box me likho.
+            On a 12-hour day, up to 12 hours is normal duty, not overtime. Fewer hours are off-duty. Enter hours above 12 in the OT box.
           </p>
         </div>
         <div>
@@ -1797,14 +1797,14 @@ onMounted(async () => {
           <input v-model.number="staffForm.monthly_amount" type="number" min="0" class="pp-input" />
           <p v-if="staffForm.monthly_amount > 0" class="text-xs text-emerald-700 mt-1">
             Daily ₹{{ wagePreview.daily_wage }} · Hourly ₹{{ wagePreview.hourly_wage }}
-            ({{ staffDutyHours(staffForm) }}h day — OT aur short duty isi rate se)
+            ({{ staffDutyHours(staffForm) }}h day — OT and short duty use this rate)
           </p>
         </div>
         <div v-if="editingStaffId">
           <label class="pp-label">Salary effective from (month)</label>
           <input v-model="salaryEffectiveMonth" type="month" class="pp-input" />
           <p class="text-xs text-slate-500 mt-1">
-            Salary badalne par yeh month select karo — us month se nayi salary payroll me count hogi. Pehle ke months purani salary se rahenge.
+            When salary changes, pick this month. Payroll uses the new amount from that month. Earlier months keep the previous salary.
           </p>
           <div v-if="editingStaffRecord() && staffSalaryHistory(editingStaffRecord()!).length" class="mt-3 rounded-lg border border-slate-200 p-3">
             <div class="text-xs font-semibold text-slate-600 mb-2">Salary history</div>
@@ -1833,21 +1833,21 @@ onMounted(async () => {
           <label class="pp-label">Joining date</label>
           <input v-model="staffForm.joining_date" type="date" class="pp-input" />
           <p class="text-xs text-slate-500 mt-1">
-            Mid-month join ho to joining date daalo — us din se pehle attendance nahi lagegi, monthly salary me un dinon ka cut hoga.
+            For a mid-month join, enter the joining date. Attendance before that day is blocked, and those days are deducted from monthly salary.
           </p>
         </div>
         <div>
           <label class="pp-label">Leaving date</label>
           <input v-model="staffForm.leaving_date" type="date" class="pp-input" />
           <p class="text-xs text-slate-500 mt-1">
-            Staff chhodkar gaya ho to last working day daalo. Us month tak payroll me rahega, next month se hide.
+            If the staff member has left, enter the last working day. They stay on payroll through that month and are hidden from the next month.
           </p>
         </div>
         <label v-if="!staffForm.leaving_date" class="flex items-center gap-2 text-sm">
           <input v-model="staffForm.is_active" type="checkbox" /> Active
         </label>
         <p v-else class="text-xs text-rose-600">
-          Leaving date set — staff inactive; {{ staffForm.leaving_date.slice(0, 7) }} ke baad payroll me nahi dikhega.
+          Leaving date set — staff is inactive and will not appear in payroll after {{ staffForm.leaving_date.slice(0, 7) }}.
         </p>
         <div class="flex justify-end gap-2 pt-2">
           <button class="pp-btn pp-btn-ghost" @click="showStaffModal = false">Cancel</button>
@@ -1866,7 +1866,7 @@ onMounted(async () => {
           <label class="pp-label">Effective from (month)</label>
           <input v-model="incrementForm.effective_period" type="month" class="pp-input" />
           <p class="text-xs text-slate-500 mt-1">
-            Is month se nayi salary payroll me lagegi — increment ya decrement dono.
+            The new salary applies from this month, whether it is an increase or a decrease.
           </p>
         </div>
         <div>
@@ -1890,11 +1890,11 @@ onMounted(async () => {
       :title="`${dayActionStaffName} — ${Number(dayActionDay)}`"
       @close="showDayActionModal = false"
     >
-      <p class="text-xs text-slate-500 mb-3">Kya mark karna hai? Har option par confirm aayega.</p>
+      <p class="text-xs text-slate-500 mb-3">What should be marked? Each option asks for confirmation.</p>
       <div class="grid grid-cols-1 gap-2">
         <template v-if="isSunday(selYear, selMonth, dayActionDay) || dayFor(dayActionStaffId, dayActionDay)?.kind === 'holiday'">
           <p class="text-xs text-indigo-800 bg-indigo-50 border border-indigo-100 rounded-lg px-2 py-1.5">
-            Sunday / Holiday — normal duty nahi. Rest mark karo ya sirf OT daalo.
+            Sunday or holiday — no normal duty. Mark rest, or enter OT only.
           </p>
           <button type="button" class="pp-btn pp-btn-ghost w-full justify-center border-indigo-200 text-indigo-800" @click="applyStaffDayPreset(isSunday(selYear, selMonth, dayActionDay) ? 'sunday' : 'holiday')">
             ☀ Rest (paid off)
@@ -1934,7 +1934,7 @@ onMounted(async () => {
     >
       <div class="space-y-4">
         <p v-if="dayModalOtOnly" class="text-xs text-indigo-800 bg-indigo-50 border border-indigo-100 rounded-lg px-3 py-2">
-          Sunday / Holiday — normal duty band. Sirf OT daalo (rest pay + OT).
+          Sunday or holiday — normal duty is off. Enter OT only (rest pay + OT).
         </p>
         <div v-if="!dayModalOtOnly" class="flex flex-wrap gap-2">
           <button type="button" class="pp-btn pp-btn-ghost !py-1.5 text-xs" @click="applyDayPreset('full')">Full {{ dayModalDayHours }}h</button>
@@ -1954,7 +1954,7 @@ onMounted(async () => {
             class="pp-input text-lg font-bold"
             placeholder="e.g. 6"
           />
-          <p class="text-xs text-slate-500 mt-1">{{ dayModalDayHours }} ghante tak normal duty. Kam ho to off-duty. Usse zyada OT box me.</p>
+          <p class="text-xs text-slate-500 mt-1">Normal duty is up to {{ dayModalDayHours }} hours. Less than that is off-duty. Enter extra hours in OT.</p>
         </div>
 
         <div
@@ -1970,7 +1970,7 @@ onMounted(async () => {
             <input v-model="dayForm.off_paid" type="checkbox" class="w-5 h-5" />
             <span class="text-sm">
               <strong>Off-duty hours paid</strong>
-              <span class="block text-xs text-slate-500">Unchecked = unpaid (salary se cut)</span>
+              <span class="block text-xs text-slate-500">Unchecked = unpaid (deducted from salary)</span>
             </span>
           </label>
         </div>
@@ -1983,9 +1983,9 @@ onMounted(async () => {
             min="0"
             step="0.5"
             class="pp-input"
-            :placeholder="dayModalOtOnly ? 'Sirf OT' : `Extra beyond ${dayModalDayHours} hr day`"
+            :placeholder="dayModalOtOnly ? 'OT only' : `Extra beyond a ${dayModalDayHours} hr day`"
           />
-          <p class="text-xs text-emerald-700 mt-1">OT hamesha paid — hourly rate se.</p>
+          <p class="text-xs text-emerald-700 mt-1">Overtime is always paid at the hourly rate.</p>
         </div>
 
         <div class="flex justify-between gap-2 pt-2">
@@ -2018,7 +2018,7 @@ onMounted(async () => {
           </div>
         </div>
         <p class="text-xs text-slate-500 -mt-1">
-          Date badalne par default month auto-suggest hota hai (1–8 → pichhla month). Aap manually bhi badal sakte ho — usi month ki salary me adjust hoga.
+          Changing the date suggests a default month (dates 1–8 map to the previous month). You can change it. The advance is adjusted in that month’s salary.
         </p>
         <div class="grid grid-cols-2 gap-3">
           <div>
@@ -2038,7 +2038,7 @@ onMounted(async () => {
           <input v-model="advanceForm.narration" class="pp-input" placeholder="Optional" />
         </div>
         <p class="text-xs text-slate-500">
-          Jo salary month select kiya hai, usi month Calculate par advance adjust hoga.
+          The advance is adjusted when you calculate the selected salary month.
         </p>
         <label class="flex items-center gap-2 text-sm">
           <input v-model="advanceForm.postVoucher" type="checkbox" />
@@ -2053,7 +2053,7 @@ onMounted(async () => {
 
     <PpModal v-if="showStaffPayModal" title="Record salary payment" @close="showStaffPayModal = false">
       <div class="space-y-3">
-        <p class="text-sm text-slate-600">Jo amount ab pay kar rahe ho woh yahan daalein — balance auto update hoga.</p>
+        <p class="text-sm text-slate-600">Enter the amount you are paying now. The balance updates automatically.</p>
         <div>
           <label class="pp-label">Amount ₹</label>
           <input v-model.number="staffPayAmount" type="number" min="1" class="pp-input text-lg font-bold" />

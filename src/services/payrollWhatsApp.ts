@@ -74,7 +74,7 @@ export function generateStaffHoursMessage(
   if (dayLines.length) {
     lines.push(...dayLines)
   } else {
-    lines.push('(Is month me koi din mark nahi)')
+    lines.push('(No days marked this month)')
   }
 
   lines.push(

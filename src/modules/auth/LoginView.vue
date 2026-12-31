@@ -20,7 +20,7 @@ async function submit() {
   msg.value = ''
   auth.error = ''
   if (!email.value.trim() || !password.value) {
-    msg.value = 'Email aur password dono bharein.'
+    msg.value = 'Enter both email and password.'
     auth.error = msg.value
     return
   }
@@ -29,8 +29,8 @@ async function submit() {
     : await auth.signUp(email.value, password.value)
   if (ok) {
     msg.value = mode.value === 'up'
-      ? 'Account ban gaya. Email confirm karke Sign In karein.'
-      : `Sign in ho gaya: ${auth.user?.email || email.value}`
+      ? 'Account created. Confirm the email, then sign in.'
+      : `Signed in: ${auth.user?.email || email.value}`
     if (mode.value === 'in') window.setTimeout(() => router.push('/dashboard'), 500)
   } else {
     msg.value = auth.error || auth.statusMessage || 'Sign in failed'
@@ -50,15 +50,15 @@ async function submit() {
       <div v-if="auth.isLoggedIn" class="bg-green-50 border border-green-200 rounded-lg p-4 text-sm text-green-900 mb-4">
         <div class="font-semibold">Signed in</div>
         <div class="break-all">{{ auth.user?.email }}</div>
-        <div class="text-xs mt-1">{{ auth.orgId ? 'Cloud sync ready.' : 'Organization setup pending. Settings me Setup Organization dabayein.' }}</div>
+        <div class="text-xs mt-1">{{ auth.orgId ? 'Cloud sync ready.' : 'Organization setup is pending. Open Settings and choose Set up organization.' }}</div>
         <RouterLink to="/dashboard" class="block mt-2 text-accent font-semibold">Go to Dashboard →</RouterLink>
       </div>
 
       <div v-if="!auth.isConfigured" class="bg-amber-50 border border-amber-200 rounded-lg p-4 text-sm text-amber-900 mb-4">
-        Supabase connect nahi hai.
+        Supabase is not connected.
         <RouterLink to="/settings" class="block mt-2 text-accent font-semibold">Settings → Cloud Sync</RouterLink>
-        me URL + anon key paste karein → <strong>Save &amp; Connect</strong>, phir yahan login karein.
-        <div class="text-xs mt-2">Mobile PWA me keys isi installed app ke storage me save hoti hain; reinstall/clear storage ke baad dobara paste karni padengi.</div>
+        Paste the URL and anon key, choose <strong>Save & Connect</strong>, then sign in here.
+        <div class="text-xs mt-2">On the mobile app, these keys are stored in this install. After a reinstall or if storage is cleared, paste them again.</div>
         <RouterLink to="/dashboard" class="block mt-2 text-slate-600">Continue offline →</RouterLink>
       </div>
 
@@ -77,7 +77,7 @@ async function submit() {
             {{ auth.loading ? auth.statusMessage : (msg || auth.statusMessage) }}
           </p>
           <p class="text-xs text-center text-slate-500 leading-relaxed">
-            Refresh ke baad bhi login rehna chahiye. Agar installed PWA purani ho, Chrome/Safari me app refresh/update karein.
+            You should stay signed in after a refresh. If the installed app is out of date, refresh it in Chrome or Safari.
           </p>
         </div>
       </template>

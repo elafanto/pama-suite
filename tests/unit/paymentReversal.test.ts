@@ -145,7 +145,7 @@ describe('paymentReversal', () => {
   })
 
   it('describes cancel money: none, full reverse, remaining receipt, and leftover advance', () => {
-    expect(describeBillCancelMoney('i1', []).summary).toContain('koi receipt nahi')
+    expect(describeBillCancelMoney('i1', []).summary).toContain('No receipt on this bill')
     expect(describeBillCancelMoney('i1', []).reverseRupees).toBe(0)
 
     const own = voucher({
@@ -161,7 +161,7 @@ describe('paymentReversal', () => {
     const full = describeBillCancelMoney('i9', [own])
     expect(full.receiptCount).toBe(1)
     expect(full.reverseRupees).toBe(500)
-    expect(full.summary).toContain('poori receipt reverse')
+    expect(full.summary).toContain('full receipt will be reversed')
     expect(full.advanceStays).toBe(false)
 
     const lump = voucher({
@@ -177,9 +177,9 @@ describe('paymentReversal', () => {
     const part = describeBillCancelMoney('i2', [lump])
     expect(part.rows[0].action).toBe('update')
     expect(part.reverseRupees).toBe(50)
-    expect(part.summary).toContain('baaki bills ki receipt rahegi')
+    expect(part.summary).toContain('receipt for the other bills will remain')
     expect(part.advanceStays).toBe(true)
-    expect(part.summary).toContain('Advance khata pe rahega')
+    expect(part.summary).toContain('advance will remain on the ledger')
 
     const already = voucher({
       id: 'v-kept',
@@ -193,7 +193,7 @@ describe('paymentReversal', () => {
     })
     const none = describeBillCancelMoney('i2', [already])
     expect(none.receiptCount).toBe(0)
-    expect(none.summary).toContain('pehle se')
+    expect(none.summary).toContain('already removed')
   })
 
   it('counts only the receipt share on the bill, not the paid figure', () => {

@@ -118,7 +118,7 @@ describe('on account receipts leave old bill payments alone', () => {
     const lines = result.settlements[0]?.lines || []
     expect(lines.find((line) => line.refNo === 'INV-OLD')?.remaining).toBe(8000)
     expect(lines.find((line) => line.refNo === 'INV-NEW')?.remaining).toBe(0)
-    expect(result.settlements[0]?.headline || '').toContain('hold')
+    expect(result.settlements[0]?.headline || '').toContain('on hold')
   })
 
   it('formats the settlement line', () => {
@@ -126,7 +126,7 @@ describe('on account receipts leave old bill payments alone', () => {
       { date: '2026-12-01', refNo: 'INV-10', amount: 100, remaining: 0, locked: false, kind: 'bill' },
       { date: '2026-12-12', refNo: 'INV-11', amount: 18000, remaining: 18000, locked: false, kind: 'bill' },
     ], 0)
-    expect(text).toContain('1 Dec tak settle')
+    expect(text).toContain('Settled through 1 Dec')
     expect(text).toContain('INV-11')
   })
 })

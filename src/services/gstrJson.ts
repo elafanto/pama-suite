@@ -138,7 +138,7 @@ function portalInvoiceValue(stated: number, itms: Itm[], billNo: string): number
   }, 0))
   const value = r2(stated)
   if (Math.abs(value - sum) > 1) {
-    throw new Error(`${billNo}: bill value ₹${value} aur tax ₹${sum} ka farq ₹1 se zyada hai. JSON nahi bani.`)
+    throw new Error(`${billNo}: bill value ₹${value} and tax ₹${sum} differ by more than ₹1. JSON was not created.`)
   }
   return value
 }
@@ -174,12 +174,12 @@ function buildB2b(rows: GstrB2BExportRow[], firmState: string) {
     const ctin = String(row.recipientGstin || '').trim().toUpperCase()
     const billNo = row.invoiceNumber || 'bill'
     if (!/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(ctin) || !isGstinChecksumValid(ctin)) {
-      throw new Error(`${billNo}: GSTIN ${ctin || 'khali'} pattern ya checksum galat hai. JSON nahi bani.`)
+      throw new Error(`${billNo}: GSTIN ${ctin || 'blank'} has an invalid pattern or checksum. JSON was not created.`)
     }
     if (!byCtin.has(ctin)) byCtin.set(ctin, new Map())
     const invMap = byCtin.get(ctin)!
     const key = portalDocNo(row.invoiceNumber)
-    if (!key) throw new Error(`${row.invoiceNumber || 'bill'}: invoice number khali hai. JSON nahi bani.`)
+    if (!key) throw new Error(`${row.invoiceNumber || 'bill'}: invoice number is blank. JSON was not created.`)
     if (!invMap.has(key)) {
       invMap.set(key, {
         inum: key,
@@ -201,11 +201,11 @@ function buildB2b(rows: GstrB2BExportRow[], firmState: string) {
       .map((inv) => {
         const inter = isInterPos(inv.pos, firmState)
         const itms = buildItms(inv.rates, inter)
-        if (!itms.length) throw new Error(`${inv.inum}: tax line nahi hai. JSON nahi bani.`)
+        if (!itms.length) throw new Error(`${inv.inum}: has no tax line. JSON was not created.`)
         if (!/^\d{2}-\d{2}-\d{4}$/.test(inv.idt)) {
-          throw new Error(`${inv.inum}: date galat hai (${inv.idt || 'khali'}). JSON nahi bani.`)
+          throw new Error(`${inv.inum}: has an invalid date (${inv.idt || 'blank'}). JSON was not created.`)
         }
-        if (!/^\d{2}$/.test(inv.pos)) throw new Error(`${inv.inum}: place of supply galat hai. JSON nahi bani.`)
+        if (!/^\d{2}$/.test(inv.pos)) throw new Error(`${inv.inum}: has an invalid place of supply. JSON was not created.`)
         return {
           inum: inv.inum,
           idt: inv.idt,
@@ -235,7 +235,7 @@ function buildB2cl(rows: GstrB2clExportRow[], firmState: string) {
     if (!byPos.has(pos)) byPos.set(pos, new Map())
     const invMap = byPos.get(pos)!
     const key = portalDocNo(row.invoiceNumber)
-    if (!key) throw new Error(`${row.invoiceNumber || 'bill'}: invoice number khali hai. JSON nahi bani.`)
+    if (!key) throw new Error(`${row.invoiceNumber || 'bill'}: invoice number is blank. JSON was not created.`)
     if (!invMap.has(key)) {
       invMap.set(key, {
         inum: key,
@@ -252,11 +252,11 @@ function buildB2cl(rows: GstrB2clExportRow[], firmState: string) {
     inv: [...invMap.values()]
       .map((inv) => {
         const itms = buildItms(inv.rates, true)
-        if (!itms.length) throw new Error(`${inv.inum}: tax line nahi hai. JSON nahi bani.`)
+        if (!itms.length) throw new Error(`${inv.inum}: has no tax line. JSON was not created.`)
         if (!/^\d{2}-\d{2}-\d{4}$/.test(inv.idt)) {
-          throw new Error(`${inv.inum}: date galat hai (${inv.idt || 'khali'}). JSON nahi bani.`)
+          throw new Error(`${inv.inum}: has an invalid date (${inv.idt || 'blank'}). JSON was not created.`)
         }
-        if (!/^\d{2}$/.test(pos)) throw new Error(`${inv.inum}: place of supply galat hai. JSON nahi bani.`)
+        if (!/^\d{2}$/.test(pos)) throw new Error(`${inv.inum}: has an invalid place of supply. JSON was not created.`)
         return {
           inum: inv.inum,
           idt: inv.idt,
@@ -271,7 +271,7 @@ function buildB2cs(rows: GstrB2csExportRow[], firmState: string) {
   return rows.flatMap((row) => {
     const pos = portalPos(row.placeOfSupply, firmState)
     if (!/^\d{2}$/.test(pos)) {
-      throw new Error(`B2CS place of supply galat hai (${row.placeOfSupply || 'khali'}). JSON nahi bani.`)
+      throw new Error(`B2CS place of supply is invalid (${row.placeOfSupply || 'blank'}). JSON was not created.`)
     }
     const inter = isInterPos(pos, firmState)
     const det = taxSplit(row.taxableValue, row.rate, inter)
@@ -307,12 +307,12 @@ function buildCdnr(rows: GstrCdnrExportRow[], firmState: string) {
     const ctin = String(row.recipientGstin || '').trim().toUpperCase()
     const noteNo = row.noteNumber || 'note'
     if (!/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(ctin) || !isGstinChecksumValid(ctin)) {
-      throw new Error(`${noteNo}: GSTIN ${ctin || 'khali'} pattern ya checksum galat hai. JSON nahi bani.`)
+      throw new Error(`${noteNo}: GSTIN ${ctin || 'blank'} has an invalid pattern or checksum. JSON was not created.`)
     }
     if (!byCtin.has(ctin)) byCtin.set(ctin, new Map())
     const ntMap = byCtin.get(ctin)!
     const key = portalDocNo(row.noteNumber)
-    if (!key) throw new Error(`${noteNo}: note number khali hai. JSON nahi bani.`)
+    if (!key) throw new Error(`${noteNo}: note number is blank. JSON was not created.`)
     if (!ntMap.has(key)) {
       ntMap.set(key, {
         nt_num: key,
@@ -332,11 +332,11 @@ function buildCdnr(rows: GstrCdnrExportRow[], firmState: string) {
     const nt = [...ntMap.values()]
       .map((note) => {
         const itms = buildItms(note.rates, isInterPos(note.pos, firmState))
-        if (!itms.length) throw new Error(`${note.nt_num}: tax line nahi hai. JSON nahi bani.`)
+        if (!itms.length) throw new Error(`${note.nt_num}: has no tax line. JSON was not created.`)
         if (!/^\d{2}-\d{2}-\d{4}$/.test(note.nt_dt)) {
-          throw new Error(`${note.nt_num}: date galat hai (${note.nt_dt || 'khali'}). JSON nahi bani.`)
+          throw new Error(`${note.nt_num}: has an invalid date (${note.nt_dt || 'blank'}). JSON was not created.`)
         }
-        if (!/^\d{2}$/.test(note.pos)) throw new Error(`${note.nt_num}: place of supply galat hai. JSON nahi bani.`)
+        if (!/^\d{2}$/.test(note.pos)) throw new Error(`${note.nt_num}: has an invalid place of supply. JSON was not created.`)
         return {
           nt_num: note.nt_num,
           nt_dt: note.nt_dt,
@@ -366,7 +366,7 @@ function buildCdnur(rows: GstrCdnurExportRow[], firmState: string) {
 
   for (const row of rows) {
     const key = portalDocNo(row.noteNumber)
-    if (!key) throw new Error(`${row.noteNumber || 'note'}: note number khali hai. JSON nahi bani.`)
+    if (!key) throw new Error(`${row.noteNumber || 'note'}: note number is blank. JSON was not created.`)
     if (!byNote.has(key)) {
       const typ = String(row.urType || 'B2CL').toUpperCase()
       byNote.set(key, {
@@ -384,11 +384,11 @@ function buildCdnur(rows: GstrCdnurExportRow[], firmState: string) {
 
   return [...byNote.values()].flatMap((nt) => {
     const itms = buildItms(nt.rates, true)
-    if (!itms.length) throw new Error(`${nt.nt_num}: tax line nahi hai. JSON nahi bani.`)
+    if (!itms.length) throw new Error(`${nt.nt_num}: has no tax line. JSON was not created.`)
     if (!/^\d{2}-\d{2}-\d{4}$/.test(nt.nt_dt)) {
-      throw new Error(`${nt.nt_num}: date galat hai (${nt.nt_dt || 'khali'}). JSON nahi bani.`)
+      throw new Error(`${nt.nt_num}: has an invalid date (${nt.nt_dt || 'blank'}). JSON was not created.`)
     }
-    if (!/^\d{2}$/.test(nt.pos)) throw new Error(`${nt.nt_num}: place of supply galat hai. JSON nahi bani.`)
+    if (!/^\d{2}$/.test(nt.pos)) throw new Error(`${nt.nt_num}: has an invalid place of supply. JSON was not created.`)
     return [{
       nt_num: nt.nt_num,
       nt_dt: nt.nt_dt,
@@ -417,7 +417,7 @@ function buildHsnBlock(rows: GstrHsnExportRow[]) {
   for (const row of rows) {
     const hsn = String(row.hsn || '').replace(/\D/g, '')
     if (!/^\d{4}$|^\d{6}$|^\d{8}$/.test(hsn)) {
-      throw new Error(`HSN ${row.hsn || 'khali'} galat hai. 4, 6 ya 8 digit chahiye. JSON nahi bani.`)
+      throw new Error(`HSN ${row.hsn || 'blank'} is invalid. Use 4, 6, or 8 digits. JSON was not created.`)
     }
     out.push({
       num: out.length + 1,

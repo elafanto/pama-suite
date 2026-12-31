@@ -172,17 +172,17 @@ onMounted(() => {
         <div>
           <h2 class="font-bold text-indigo-900 text-lg">Advance Compare</h2>
           <p class="text-sm text-indigo-700/80 mt-1">
-            Same box base — alag paper combo, rate aur margin side-by-side. Calculator tab ka size/qty yahan base hai.
+            Same box base — compare paper combinations, rates, and margins side by side. Size and quantity come from the Calculator tab.
           </p>
           <p class="text-xs font-mono text-indigo-900 mt-2 bg-white/70 rounded px-2 py-1 inline-block">{{ baseSummary }}</p>
           <p v-if="baseWeightGm != null" class="text-xs text-indigo-800 mt-1">
             Calculator box weight: <strong>{{ fmt(baseWeightGm, 1) }} gm</strong>
-            <span class="text-indigo-600"> — same ply/paper hone par Compare me match hona chahiye</span>
+            <span class="text-indigo-600"> — with the same ply and paper, Compare should match</span>
           </p>
         </div>
         <div class="flex flex-wrap gap-2 shrink-0">
           <button type="button" class="pp-btn pp-btn-ghost !py-1.5 text-xs" @click="syncFromCalculator">
-            ↻ Calculator se sync
+            ↻ Sync from Calculator
           </button>
           <button type="button" class="pp-btn pp-btn-primary !py-1.5 text-xs" @click="addRow">
             + Row
@@ -399,7 +399,7 @@ onMounted(() => {
     </div>
 
     <p class="text-[10px] text-slate-400 text-center">
-      Live recalc — har cell change par turant update. Rows browser me save hoti hain.
+      Live recalculation — updates as soon as a cell changes. Rows are saved in this browser.
     </p>
   </div>
 </template>

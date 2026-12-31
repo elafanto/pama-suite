@@ -92,7 +92,7 @@ function clearMonth() {
 <template>
   <section class="pp-card p-3 mb-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="text-xs font-semibold text-slate-500">Sales dekhne ke liye — asli number nahi badlega</div>
+      <div class="text-xs font-semibold text-slate-500">Sales preview — recorded figures are not changed</div>
       <input v-model="month" type="month" class="pp-input !w-36 !py-1 text-sm" />
     </div>
     <div class="mt-2 grid grid-cols-2 gap-2">
@@ -111,13 +111,13 @@ function clearMonth() {
         <div class="font-semibold tabular-nums text-slate-700">₹ {{ n2(original) }}</div>
       </div>
       <div class="text-right">
-        <div class="text-[11px] text-slate-400">Add − Remove ke baad</div>
+        <div class="text-[11px] text-slate-400">After add and remove</div>
         <div class="font-bold tabular-nums" :class="adjusted < 0 ? 'text-rose-700' : 'text-teal-800'">₹ {{ n2(adjusted) }}</div>
       </div>
     </div>
     <p class="mt-2 text-[11px]" :class="saved ? 'text-emerald-700' : 'text-slate-400'">
-      {{ saved ? `${monthLabel(month)} ke liye save hai. Doosre mahine par nahi lagega.` : 'Is mahine par abhi kuch save nahi.' }}
+      {{ saved ? `Saved for ${monthLabel(month)}. It does not apply to other months.` : 'Nothing saved for this month yet.' }}
     </p>
-    <button v-if="saved" type="button" class="mt-1 text-[11px] text-slate-400 underline" @click="clearMonth">Is mahine ka add/remove hatao</button>
+    <button v-if="saved" type="button" class="mt-1 text-[11px] text-slate-400 underline" @click="clearMonth">Clear this month’s add and remove</button>
   </section>
 </template>
